@@ -1,0 +1,193 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hellen-agora"
+dynamic = ["version"]
+description = "hellen-agora — шлюз и хостинг модулей Hellenic"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "hellen-alphabet>=0.1,<0.2",
+    "hellen-axis>=0.1,<0.2",
+    "hellen-bridge>=0.1,<0.2",
+    "packaging>=24",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.6",
+    "mypy>=1.10",
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "pytest-asyncio>=0.24",
+    "import-linter>=2.0",
+]
+
+[tool.uv.sources]
+hellen-alphabet = { path = "../hellen-alphabet", editable = true }
+hellen-axis = { path = "../hellen-axis", editable = true }
+hellen-bridge = { path = "../hellen-bridge", editable = true }
+
+[tool.setuptools.dynamic]
+version = { attr = "hellen_agora.mu.public.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["hellen_agora*"]
+
+[tool.setuptools.package-data]
+"*" = ["py.typed"]
+
+# Манифест модуля: модули выводятся из дерева и сверяются с этим списком.
+[tool.hellen]
+name = "hellen-agora"
+domain = "agora"
+primary_role = "psi"
+modules = ["alpha", "beta", "delta", "epsilon", "gamma", "iota", "mu", "sigma", "zeta", "psi"]
+provides = []
+consumes = ["IProvider"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = [".", "tau"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["hellen_agora"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+mypy_path = [".", "../hellen-alphabet", "../hellen-axis", "../hellen-ledger", "../hellen-bridge"]
+show_error_codes = true
+pretty = true
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+addopts = "-ra -q"
+testpaths = ["tau"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+
+[tool.importlinter]
+root_package = "hellen_agora"
+include_external_packages = false
+
+[[tool.importlinter.contracts]]
+name = "Модули независимы"
+type = "independence"
+modules = [
+    "hellen_agora.alpha",
+    "hellen_agora.beta",
+    "hellen_agora.delta",
+    "hellen_agora.epsilon",
+    "hellen_agora.gamma",
+    "hellen_agora.iota",
+    "hellen_agora.mu",
+    "hellen_agora.sigma",
+    "hellen_agora.zeta"
+]
+ignore_imports = [
+    "hellen_agora.psi.contracts.** -> hellen_agora.alpha.**",
+    "hellen_agora.psi.contracts.** -> hellen_agora.beta.**",
+    "hellen_agora.psi.contracts.** -> hellen_agora.delta.**",
+    "hellen_agora.psi.contracts.** -> hellen_agora.gamma.**",
+    "hellen_agora.psi.contracts.** -> hellen_agora.mu.**",
+    "hellen_agora.psi.contracts.** -> hellen_agora.sigma.**"
+]
+unmatched_ignore_imports_alerting = "error"
+
+[[tool.importlinter.contracts]]
+name = "Psi и main не импортируют _internal напрямую"
+type = "forbidden"
+source_modules = [
+    "hellen_agora.psi",
+    "hellen_agora.main",
+]
+forbidden_modules = [
+    "hellen_agora.alpha._internal",
+    "hellen_agora.beta._internal",
+    "hellen_agora.delta._internal",
+    "hellen_agora.epsilon._internal",
+    "hellen_agora.gamma._internal",
+    "hellen_agora.iota._internal",
+    "hellen_agora.mu._internal",
+    "hellen_agora.sigma._internal",
+    "hellen_agora.zeta._internal"
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Public не импортирует _internal (кроме resolver)"
+type = "forbidden"
+source_modules = [
+    "hellen_agora.alpha.public",
+    "hellen_agora.beta.public",
+    "hellen_agora.delta.public",
+    "hellen_agora.epsilon.public",
+    "hellen_agora.gamma.public",
+    "hellen_agora.iota.public",
+    "hellen_agora.mu.public",
+    "hellen_agora.sigma.public",
+    "hellen_agora.zeta.public"
+]
+forbidden_modules = [
+    "hellen_agora.alpha._internal",
+    "hellen_agora.beta._internal",
+    "hellen_agora.delta._internal",
+    "hellen_agora.epsilon._internal",
+    "hellen_agora.gamma._internal",
+    "hellen_agora.iota._internal",
+    "hellen_agora.mu._internal",
+    "hellen_agora.sigma._internal",
+    "hellen_agora.zeta._internal"
+]
+ignore_imports = [
+    "hellen_agora.delta.public.resolver -> hellen_agora.delta._internal.builtin",
+    "hellen_agora.sigma.public.resolver -> hellen_agora.sigma._internal.setup",
+]
+unmatched_ignore_imports_alerting = "error"
+
+[[tool.importlinter.contracts]]
+name = "Zeta._internal не импортируется никем"
+type = "forbidden"
+source_modules = [
+    "hellen_agora.alpha",
+    "hellen_agora.beta",
+    "hellen_agora.delta",
+    "hellen_agora.epsilon",
+    "hellen_agora.gamma",
+    "hellen_agora.iota",
+    "hellen_agora.mu",
+    "hellen_agora.sigma",
+    "hellen_agora.zeta",
+    "hellen_agora.psi",
+    "hellen_agora.main"
+]
+forbidden_modules = [
+    "hellen_agora.zeta._internal",
+]
+
+[[tool.importlinter.contracts]]
+name = "main импортирует только psi"
+type = "forbidden"
+source_modules = ["hellen_agora.main"]
+forbidden_modules = [
+    "hellen_agora.alpha",
+    "hellen_agora.beta",
+    "hellen_agora.delta",
+    "hellen_agora.epsilon",
+    "hellen_agora.gamma",
+    "hellen_agora.iota",
+    "hellen_agora.mu",
+    "hellen_agora.sigma",
+    "hellen_agora.zeta"
+]
+allow_indirect_imports = true
