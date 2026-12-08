@@ -66,13 +66,13 @@
 - `GET /api/v1` — версия, маршруты, провайдеры, rejected.
 - `GET /api/v1/schema` — `schema_to_data` модели + `readonly`.
 - `GET /api/v1/providers` — available/rejected.
-- `GET /api/v1/entities` — `kind` (категориальная ось), `text` (scalar_eq),
-  `limit`, `offset`; карточки объектов.
+- `GET /api/v1/entities` — `kind` (категориальная ось), `text`
+  (`contains` по text-оси), `limit`, `offset`; карточки объектов.
 - `GET /api/v1/entities/{id}` — карточка + `ETag` из `rev`.
 - Любой не-GET — `405 readonly`; API v1 не пишет.
 
 Карточка: `id`, `kind`, `address`, `rev`, `readonly`, `provenance`,
-`scalars`, `facets` (значения через кодек модели). Никаких доменных веток.
+`facets` (значения через кодек модели). Никаких доменных веток и скаляров.
 
 ## Встроенный провайдер
 

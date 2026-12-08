@@ -90,7 +90,6 @@ def card(entity: Entity) -> dict[str, Any]:
             "source": provenance.source,
             "at": provenance.at.isoformat(),
         },
-        "scalars": dict(entity.scalars),
         "facets": {
             axis: [facet_to_data(value) for value in values]
             for axis, values in entity.facets.items()
@@ -195,7 +194,7 @@ class AgoraApi:
         if kind:
             filters.append(Filter(axis="kind", op=Operator.CONTAINS, values=(kind,)))
         if text:
-            filters.append(Filter(axis="text", op=Operator.SCALAR_EQ, values=(text,)))
+            filters.append(Filter(axis="text", op=Operator.CONTAINS, values=(text,)))
         request = Query(all=tuple(filters), limit=limit, offset=offset)
         try:
             result = await self._provider.query(request)

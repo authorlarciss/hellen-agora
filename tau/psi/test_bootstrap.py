@@ -90,7 +90,7 @@ async def test_api_built_from_ledger(tmp_path: Path) -> None:
 
     card = await api.handle("GET", "/api/v1/entities/t-1")
     assert card.status == 200
-    assert card.body["scalars"]["text"] == "hello"
+    assert card.body["facets"]["text"][0]["value"] == "hello"
 
     schema = await api.handle("GET", "/api/v1/schema")
     assert schema.status == 200

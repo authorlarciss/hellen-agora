@@ -7,13 +7,15 @@ from datetime import UTC, datetime
 
 from hellen_alphabet.psi.contracts.alpha import Actor, Capability, Kind, Provenance
 from hellen_axis.psi.contracts.alpha import (
+    AxisDefinition,
+    AxisKind,
     Entity,
     EntityId,
     Query,
     QueryResult,
-    ScalarDefinition,
     StorageCapability,
     StorageSchema,
+    TextValue,
 )
 from hellen_axis.psi.contracts.delta import DeltaResolver, IProvider
 
@@ -22,7 +24,9 @@ from hellen_agora.psi.contracts.alpha import PluginKind, PluginManifest
 from hellen_agora.psi.contracts.beta import PluginRegistry
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
-SCHEMA = StorageSchema(scalars=(ScalarDefinition(name="text"),))
+SCHEMA = StorageSchema(
+    axes=(AxisDefinition(name="text", kind=AxisKind.TEXT, sortable=True, searchable=True),)
+)
 
 
 def entity(entity_id: str, kind: str, text: str) -> Entity:
@@ -35,7 +39,7 @@ def entity(entity_id: str, kind: str, text: str) -> Entity:
             at=NOW,
         ),
         capabilities=frozenset({Capability.READONLY}),
-        scalars={"text": text},
+        facets={"text": (TextValue(value=text),)},
     )
 
 
@@ -50,7 +54,7 @@ class FakeProvider(IProvider):
         return "fake"
 
     def capabilities(self) -> frozenset[StorageCapability]:
-        return frozenset({StorageCapability.QUERY_CATEGORICAL, StorageCapability.SCALAR_SEARCH})
+        return frozenset({StorageCapability.QUERY_CATEGORICAL})
 
     async def get_schema(self) -> StorageSchema:
         return SCHEMA
@@ -110,7 +114,7 @@ async def test_schema_is_versioned_and_readonly() -> None:
     response = await api().handle("GET", "/api/v1/schema")
     assert response.status == 200
     assert response.body["readonly"] is True
-    assert response.body["schema"]["scalars"][0]["name"] == "text"
+    assert response.body["schema"]["axes"][0]["name"] == "text"
 
 
 async def test_entities_filters_and_cards() -> None:
