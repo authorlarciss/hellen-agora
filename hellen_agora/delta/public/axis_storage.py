@@ -1,12 +1,12 @@
-"""Адаптер archive storage к существующему hellen-axis IStorageEngine."""
+"""Адаптер archive storage к hellen-storage IStorageEngine."""
 
 from __future__ import annotations
 
 from hellen_axis.psi.contracts.alpha import DomainError, Entity, EntityId, Query, QueryResult
-from hellen_axis.psi.contracts.delta import IStorageEngine
+from hellen_storage.psi.contracts.alpha import IStorageEngine
 
 
-class AxisStorageAdapter:
+class StorageAdapter:
     """Передаёт операции archive engine в `IStorageEngine` без изменений."""
 
     def __init__(self, storage: IStorageEngine) -> None:
@@ -31,4 +31,6 @@ class AxisStorageAdapter:
         return await self._storage.query(query)
 
 
-__all__ = ["AxisStorageAdapter"]
+AxisStorageAdapter = StorageAdapter
+
+__all__ = ["AxisStorageAdapter", "StorageAdapter"]

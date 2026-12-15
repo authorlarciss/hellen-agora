@@ -1,13 +1,13 @@
-"""tau/delta: адаптер archive storage к hellen-axis IStorageEngine."""
+"""tau/delta: адаптер archive engine к hellen-storage IStorageEngine."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 
 from hellen_axis.psi.contracts.alpha import Actor, Entity, EntityId, Kind, Provenance, Query
-from hellen_axis.psi.contracts.delta import DeltaResolver
+from hellen_storage.psi.contracts.delta import StorageResolver
 
-from hellen_agora.psi.contracts.delta import AxisStorageAdapter
+from hellen_agora.psi.contracts.delta import StorageAdapter
 
 PROVENANCE = Provenance(actor=Actor.USER, source="test", at=datetime(2026, 1, 1, tzinfo=UTC))
 
@@ -17,8 +17,8 @@ def entity(entity_id: str = "e-1") -> Entity:
 
 
 async def test_adapter_delegates_to_axis_storage() -> None:
-    raw = DeltaResolver().make_memory_storage()
-    adapter = AxisStorageAdapter(raw)
+    raw = StorageResolver().make_memory_storage()
+    adapter = StorageAdapter(raw)
     assert await adapter.put(entity()) == []
     stored = await adapter.get(EntityId("e-1"))
     assert stored is not None and stored.id == EntityId("e-1")

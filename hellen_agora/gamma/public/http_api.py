@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from hellen_alphabet.psi.contracts.alpha import Capability
 from hellen_axis.psi.contracts.alpha import Entity, EntityId, Filter, Operator, Query
 from hellen_axis.psi.contracts.delta import IProvider, StorageQueryError
-from hellen_axis.psi.contracts.iota import facet_to_data, schema_to_data
+from hellen_storage.psi.contracts.iota import facet_to_data, schema_to_data
 
 from hellen_agora.gamma.public.api_contract import (
     API_HEADER,

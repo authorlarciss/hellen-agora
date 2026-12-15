@@ -20,9 +20,9 @@ from hellen_axis.psi.contracts.alpha import (
     StorageSchema,
     TextValue,
 )
-from hellen_axis.psi.contracts.delta import DeltaResolver
+from hellen_storage.psi.contracts.delta import StorageResolver
 
-from hellen_agora.delta.public.axis_storage import AxisStorageAdapter
+from hellen_agora.delta.public.axis_storage import StorageAdapter
 from hellen_agora.psi.contracts.alpha import (
     ArchiveActor,
     ArchivePermissionError,
@@ -59,7 +59,7 @@ def engine_with_schema() -> tuple[ArchiveEngine, ArchiveTypeRegistry]:
             ),
         ),
     )
-    storage = AxisStorageAdapter(DeltaResolver().make_memory_storage(schema))
+    storage = StorageAdapter(StorageResolver().make_memory_storage(schema))
     return ArchiveEngine(
         registry, storage, clock=lambda: datetime(2026, 2, 1, tzinfo=UTC)
     ), registry

@@ -14,6 +14,7 @@ dependencies = [
     "hellen-alphabet>=0.1,<0.2",
     "hellen-axis>=0.1,<0.2",
     "hellen-bridge>=0.1,<0.2",
+    "hellen-storage>=0.1,<0.2",
     "packaging>=24",
 ]
 
@@ -31,6 +32,7 @@ dev = [
 hellen-alphabet = { path = "../hellen-alphabet", editable = true }
 hellen-axis = { path = "../hellen-axis", editable = true }
 hellen-bridge = { path = "../hellen-bridge", editable = true }
+hellen-storage = { path = "../hellen-storage", editable = true }
 
 [tool.setuptools.dynamic]
 version = { attr = "hellen_agora.mu.public.__version__" }
@@ -65,7 +67,7 @@ known-first-party = ["hellen_agora"]
 [tool.mypy]
 python_version = "3.13"
 strict = true
-mypy_path = [".", "../hellen-alphabet", "../hellen-axis", "../hellen-ledger", "../hellen-bridge"]
+mypy_path = [".", "../hellen-alphabet", "../hellen-axis", "../hellen-ledger", "../hellen-bridge", "../hellen-storage"]
 show_error_codes = true
 pretty = true
 

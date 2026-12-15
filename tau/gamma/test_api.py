@@ -17,7 +17,8 @@ from hellen_axis.psi.contracts.alpha import (
     StorageSchema,
     TextValue,
 )
-from hellen_axis.psi.contracts.delta import DeltaResolver, IProvider
+from hellen_axis.psi.contracts.delta import IProvider
+from hellen_storage.psi.contracts.delta import StorageResolver
 
 from hellen_agora.gamma.public import ENDPOINTS, IMPLEMENTED, AgoraApi
 from hellen_agora.psi.contracts.alpha import PluginKind, PluginManifest
@@ -67,7 +68,7 @@ class FakeProvider(IProvider):
         return tuple(by_id[entity_id] for entity_id in ids if entity_id in by_id)
 
     async def query(self, query: Query) -> QueryResult:
-        storage = DeltaResolver().make_memory_storage(SCHEMA)
+        storage = StorageResolver().make_memory_storage(SCHEMA)
         assert await storage.bulk_upsert(ENTITIES) == []
         return await storage.query(query)
 
