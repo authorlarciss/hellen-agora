@@ -1,7 +1,7 @@
 """Read-only Archive HTTP API поверх ArchiveEngine и hellen-storage.
 
 Совместим с текущим UI: отдаёт `entities`/`ids`/`total`/`limit`/`offset` и
-карточки с `id/kind/address/rev/facets`. Не использует legacy IProvider,
+карточки с `id/kind/address/rev/facets`. Не использует legacy provider,
 ledger или bridge.
 """
 

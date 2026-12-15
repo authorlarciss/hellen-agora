@@ -1,4 +1,4 @@
-"""Публичный API модуля alpha: DTO плагинов."""
+"""Публичный API модуля alpha: DTO archive type manifest и отказа плагина."""
 
 from __future__ import annotations
 
@@ -12,21 +12,16 @@ from hellen_agora.alpha.public.archive import ArchiveScope as ArchiveScope
 from hellen_agora.alpha.public.archive import ArchiveTypeManifest as ArchiveTypeManifest
 from hellen_agora.alpha.public.archive import ArchiveValidationError as ArchiveValidationError
 from hellen_agora.alpha.public.archive import CommandContext as CommandContext
-from hellen_agora.alpha.public.plugins import PluginKind as PluginKind
-from hellen_agora.alpha.public.plugins import PluginManifest as PluginManifest
 from hellen_agora.alpha.public.plugins import RejectedPlugin as RejectedPlugin
 
 __all__ = [
     "ARCHIVE_TYPE_CONTRACT",
+    "ARCHIVE_TYPE_CONTRACT_RANGE",
     "ArchiveActor",
     "ArchivePermissionError",
     "ArchiveScope",
     "ArchiveTypeManifest",
     "ArchiveValidationError",
     "CommandContext",
-    "ARCHIVE_TYPE_CONTRACT_RANGE",
-    "ArchiveTypeManifest",
-    "PluginKind",
-    "PluginManifest",
     "RejectedPlugin",
 ]

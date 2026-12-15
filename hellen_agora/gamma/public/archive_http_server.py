@@ -1,4 +1,4 @@
-"""HTTP-сервер шлюза: тонкая обёртка над `AgoraApi`."""
+"""HTTP-сервер ArchiveApi: тонкая обёртка над ArchiveApi."""
 
 from __future__ import annotations
 
@@ -8,15 +8,15 @@ import logging
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
 
-from hellen_agora.gamma.public.http_api import AgoraApi
+from hellen_agora.gamma.public.archive_api import ArchiveApi
 
 logger = logging.getLogger(__name__)
 
 
-class AgoraHandler(BaseHTTPRequestHandler):
-    """Обработчик запросов; вся логика — в `AgoraApi`."""
+class ArchiveHandler(BaseHTTPRequestHandler):
+    """Обработчик archive-запросов; логика — в ArchiveApi."""
 
-    api: ClassVar[AgoraApi]
+    api: ClassVar[ArchiveApi]
 
     def do_GET(self) -> None:  # noqa: N802 - имя диктует http.server
         self._dispatch("GET")
@@ -49,12 +49,12 @@ class AgoraHandler(BaseHTTPRequestHandler):
         logger.info("%s - %s", self.address_string(), format % args)
 
 
-def serve(api: AgoraApi, host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
-    """Создать сервер; вызывающий решает, запускать ли `serve_forever`."""
-    handler = type("BoundAgoraHandler", (AgoraHandler,), {"api": api})
+def serve(api: ArchiveApi, host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
+    """Создать сервер ArchiveApi; вызывающий решает, запускать ли serve_forever."""
+    handler = type("BoundArchiveHandler", (ArchiveHandler,), {"api": api})
     server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
     return server
 
 
-__all__ = ["AgoraHandler", "serve"]
+__all__ = ["ArchiveHandler", "serve"]

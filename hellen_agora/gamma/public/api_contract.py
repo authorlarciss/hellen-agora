@@ -1,4 +1,4 @@
-"""Контракт API v1: версия и перечень маршрутов как данные."""
+"""Контракт Archive API v1: версия и перечень маршрутов как данные."""
 
 from __future__ import annotations
 
@@ -17,11 +17,10 @@ OPEN_PATHS: Final[frozenset[str]] = frozenset({"/health"})
 
 #: Маршруты v1: метод, шаблон пути, назначение.
 ENDPOINTS: Final[tuple[tuple[str, str, str], ...]] = (
-    ("GET", "/api/v1", "версия API, маршруты и провайдеры"),
-    ("GET", "/api/v1/schema", "схема модели провайдера"),
-    ("GET", "/api/v1/providers", "принятые и отклонённые плагины"),
-    ("GET", "/api/v1/entities", "список объектов: kind/text/limit/offset"),
-    ("GET", "/api/v1/entities/{id}", "карточка объекта и ETag"),
+    ("GET", "/api/v1/health", "health"),
+    ("GET", "/api/v1", "версия API и archive types"),
+    ("GET", "/api/v1/entities", "список archive-объектов: kind/limit/offset"),
+    ("GET", "/api/v1/entities/{id}", "карточка archive-объекта и ETag"),
 )
 
 

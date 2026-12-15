@@ -13,7 +13,6 @@ requires-python = ">=3.13"
 dependencies = [
     "hellen-alphabet>=0.1,<0.2",
     "hellen-axis>=0.1,<0.2",
-    "hellen-bridge>=0.1,<0.2",
     "hellen-storage>=0.1,<0.2",
     "packaging>=24",
 ]
@@ -31,7 +30,6 @@ dev = [
 [tool.uv.sources]
 hellen-alphabet = { path = "../hellen-alphabet", editable = true }
 hellen-axis = { path = "../hellen-axis", editable = true }
-hellen-bridge = { path = "../hellen-bridge", editable = true }
 hellen-storage = { path = "../hellen-storage", editable = true }
 
 [tool.setuptools.dynamic]
@@ -51,7 +49,7 @@ domain = "agora"
 primary_role = "psi"
 modules = ["alpha", "beta", "delta", "epsilon", "gamma", "iota", "mu", "sigma", "zeta", "psi"]
 provides = []
-consumes = ["IProvider", "IStorageEngine"]
+consumes = ["IStorageEngine"]
 
 [tool.ruff]
 line-length = 100
@@ -67,7 +65,7 @@ known-first-party = ["hellen_agora"]
 [tool.mypy]
 python_version = "3.13"
 strict = true
-mypy_path = [".", "../hellen-alphabet", "../hellen-axis", "../hellen-ledger", "../hellen-bridge", "../hellen-storage"]
+mypy_path = [".", "../hellen-alphabet", "../hellen-axis", "../hellen-storage"]
 show_error_codes = true
 pretty = true
 
@@ -154,7 +152,6 @@ forbidden_modules = [
     "hellen_agora.zeta._internal"
 ]
 ignore_imports = [
-    "hellen_agora.delta.public.resolver -> hellen_agora.delta._internal.builtin",
     "hellen_agora.sigma.public.resolver -> hellen_agora.sigma._internal.setup",
 ]
 unmatched_ignore_imports_alerting = "error"

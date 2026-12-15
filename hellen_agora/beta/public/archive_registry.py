@@ -5,11 +5,10 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from importlib.metadata import EntryPoint, entry_points
-from typing import Any
+from typing import Any, Protocol
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-from hellen_agora.beta.public.registry import EntryPointLike
 from hellen_agora.psi.contracts.alpha import (
     ARCHIVE_TYPE_CONTRACT,
     ARCHIVE_TYPE_CONTRACT_RANGE,
@@ -19,6 +18,18 @@ from hellen_agora.psi.contracts.alpha import (
 
 #: Entry point group для archive.type плагинов.
 ARCHIVE_TYPE_ENTRY_GROUP = "hellen.archive.type"
+
+
+class EntryPointLike(Protocol):
+    """Минимум, который нужен от `importlib.metadata.EntryPoint`."""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def group(self) -> str: ...
+
+    def load(self) -> Any: ...
 
 
 class UnknownArchiveTypeError(LookupError):
@@ -247,6 +258,7 @@ class ArchiveTypeRegistry:
 
 __all__ = [
     "ARCHIVE_TYPE_ENTRY_GROUP",
+    "EntryPointLike",
     "ArchiveTypeDisabledError",
     "ArchiveTypeRegistry",
     "ArchiveTypeRegistryState",

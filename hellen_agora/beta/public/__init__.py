@@ -1,4 +1,4 @@
-"""Публичный API модуля beta: реестр плагинов."""
+"""Публичный API модуля beta: archive.type реестр и archive engine."""
 
 from __future__ import annotations
 
@@ -10,22 +10,19 @@ from hellen_agora.beta.public.archive_registry import (
 from hellen_agora.beta.public.archive_registry import (
     ArchiveTypeDisabledError as ArchiveTypeDisabledError,
 )
-from hellen_agora.beta.public.archive_registry import ArchiveTypeRegistry as ArchiveTypeRegistry
+from hellen_agora.beta.public.archive_registry import (
+    ArchiveTypeRegistry as ArchiveTypeRegistry,
+)
 from hellen_agora.beta.public.archive_registry import (
     ArchiveTypeRegistryState as ArchiveTypeRegistryState,
 )
+from hellen_agora.beta.public.archive_registry import EntryPointLike as EntryPointLike
 from hellen_agora.beta.public.archive_registry import (
     UnknownArchiveTypeError as UnknownArchiveTypeError,
 )
 from hellen_agora.beta.public.archive_registry import (
     discover_archive_types as discover_archive_types,
 )
-from hellen_agora.beta.public.registry import ENTRY_GROUPS as ENTRY_GROUPS
-from hellen_agora.beta.public.registry import EntryPointLike as EntryPointLike
-from hellen_agora.beta.public.registry import PluginRegistry as PluginRegistry
-from hellen_agora.beta.public.registry import RegistryState as RegistryState
-from hellen_agora.beta.public.registry import UnknownPluginError as UnknownPluginError
-from hellen_agora.beta.public.registry import discover as discover
 
 __all__ = [
     "ARCHIVE_TYPE_ENTRY_GROUP",
@@ -34,12 +31,7 @@ __all__ = [
     "ArchiveStorage",
     "ArchiveTypeRegistry",
     "ArchiveTypeRegistryState",
+    "EntryPointLike",
     "UnknownArchiveTypeError",
     "discover_archive_types",
-    "ENTRY_GROUPS",
-    "EntryPointLike",
-    "PluginRegistry",
-    "RegistryState",
-    "UnknownPluginError",
-    "discover",
 ]
