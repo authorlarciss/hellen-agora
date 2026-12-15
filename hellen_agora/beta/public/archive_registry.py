@@ -25,6 +25,10 @@ class UnknownArchiveTypeError(LookupError):
     """Archive type не найден или отклонён."""
 
 
+class ArchiveTypeDisabledError(UnknownArchiveTypeError):
+    """Archive type найден, но выключен lifecycle-политикой."""
+
+
 @dataclass(frozen=True, slots=True)
 class ArchiveTypeRegistryState:
     """Результат обнаружения archive.type плагинов."""
@@ -184,16 +188,43 @@ class ArchiveTypeRegistry:
             product_range=product_range,
             builtins=builtins,
         )
+        self._disabled: set[str] = set()
 
     @property
     def available(self) -> tuple[ArchiveTypeManifest, ...]:
-        return self._state.available
+        return tuple(
+            item for item in self._state.available if item.canonical_type not in self._disabled
+        )
+
+    @property
+    def disabled(self) -> tuple[ArchiveTypeManifest, ...]:
+        return tuple(
+            item for item in self._state.available if item.canonical_type in self._disabled
+        )
 
     @property
     def rejected(self) -> tuple[RejectedPlugin, ...]:
         return self._state.rejected
 
+    def disable(self, canonical_type: str) -> ArchiveTypeManifest:
+        manifest = self.get(canonical_type)
+        self._disabled.add(canonical_type)
+        return manifest
+
+    def enable(self, canonical_type: str) -> ArchiveTypeManifest:
+        if canonical_type not in self._disabled:
+            raise UnknownArchiveTypeError(f"archive type {canonical_type!r} is not disabled")
+        manifest = self._find(canonical_type)
+        self._disabled.discard(canonical_type)
+        return manifest
+
     def get(self, canonical_type: str) -> ArchiveTypeManifest:
+        manifest = self._find(canonical_type)
+        if canonical_type in self._disabled:
+            raise ArchiveTypeDisabledError(f"archive type {canonical_type!r} is disabled")
+        return manifest
+
+    def _find(self, canonical_type: str) -> ArchiveTypeManifest:
         for manifest in self._state.available:
             if manifest.canonical_type == canonical_type:
                 return manifest
@@ -205,13 +236,12 @@ class ArchiveTypeRegistry:
         raise UnknownArchiveTypeError(f"archive type {canonical_type!r} not found")
 
     def by_namespace(self, namespace: str) -> tuple[ArchiveTypeManifest, ...]:
-        return tuple(
-            manifest for manifest in self._state.available if manifest.namespace == namespace
-        )
+        return tuple(manifest for manifest in self.available if manifest.namespace == namespace)
 
 
 __all__ = [
     "ARCHIVE_TYPE_ENTRY_GROUP",
+    "ArchiveTypeDisabledError",
     "ArchiveTypeRegistry",
     "ArchiveTypeRegistryState",
     "UnknownArchiveTypeError",

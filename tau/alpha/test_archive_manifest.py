@@ -45,3 +45,20 @@ def test_third_party_namespace() -> None:
 def test_manifest_rejects_invalid(kwargs: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         ArchiveTypeManifest(**kwargs)  # type: ignore[arg-type]
+
+
+def test_command_context_scopes_and_actor() -> None:
+    from hellen_agora.psi.contracts.alpha import (
+        ArchiveActor,
+        ArchivePermissionError,
+        ArchiveScope,
+        CommandContext,
+    )
+
+    ctx = CommandContext(actor=ArchiveActor.AGENT, scopes=frozenset({ArchiveScope.APPEND}))
+    assert ctx.allows(ArchiveScope.APPEND)
+    assert not ctx.allows(ArchiveScope.WRITE)
+    with pytest.raises(ArchivePermissionError):
+        ctx.require(ArchiveScope.WRITE)
+    with pytest.raises(ValueError):
+        CommandContext(actor="unknown")  # type: ignore[arg-type]

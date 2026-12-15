@@ -80,3 +80,15 @@ def test_callable_manifest_and_unknown() -> None:
     assert registry.get("acme.callable").canonical_type == "acme.callable"
     with pytest.raises(UnknownArchiveTypeError):
         registry.get("acme.missing")
+
+
+def test_disable_enable_lifecycle() -> None:
+    registry = ArchiveTypeRegistry([], builtins=[manifest("acme", "notes")])
+    assert [item.canonical_type for item in registry.available] == ["acme.notes"]
+    registry.disable("acme.notes")
+    assert registry.available == ()
+    assert [item.canonical_type for item in registry.disabled] == ["acme.notes"]
+    with pytest.raises(UnknownArchiveTypeError):
+        registry.get("acme.notes")
+    registry.enable("acme.notes")
+    assert registry.get("acme.notes").canonical_type == "acme.notes"

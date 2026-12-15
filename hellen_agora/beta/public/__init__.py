@@ -7,6 +7,9 @@ from hellen_agora.beta.public.archive_engine import ArchiveStorage as ArchiveSto
 from hellen_agora.beta.public.archive_registry import (
     ARCHIVE_TYPE_ENTRY_GROUP as ARCHIVE_TYPE_ENTRY_GROUP,
 )
+from hellen_agora.beta.public.archive_registry import (
+    ArchiveTypeDisabledError as ArchiveTypeDisabledError,
+)
 from hellen_agora.beta.public.archive_registry import ArchiveTypeRegistry as ArchiveTypeRegistry
 from hellen_agora.beta.public.archive_registry import (
     ArchiveTypeRegistryState as ArchiveTypeRegistryState,
@@ -26,6 +29,7 @@ from hellen_agora.beta.public.registry import discover as discover
 
 __all__ = [
     "ARCHIVE_TYPE_ENTRY_GROUP",
+    "ArchiveTypeDisabledError",
     "ArchiveEngine",
     "ArchiveStorage",
     "ArchiveTypeRegistry",

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from enum import StrEnum
 
 #: Ecosystem namespace: `hellen` — first-party, `acme`/`com.acme` — third-party.
 NAMESPACE_RE = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*")
@@ -70,6 +71,14 @@ class ArchiveTypeManifest:
         """`<namespace>.<type_id>`."""
         return f"{self.namespace}.{self.type_id}"
 
+    @property
+    def canonical_axis_ids(self) -> tuple[str, ...]:
+        return tuple(self.canonical_axis(axis_id) for axis_id in self.axis_ids)
+
+    @property
+    def canonical_kind_ids(self) -> tuple[str, ...]:
+        return tuple(self.canonical_kind(kind) for kind in self.object_kinds)
+
     def canonical_kind(self, kind: str) -> str:
         """`<type>.<kind>` для локального kind."""
         if LOCAL_ID_RE.fullmatch(kind) is None:
@@ -83,10 +92,67 @@ class ArchiveTypeManifest:
         return f"{self.canonical_type}.{axis_id}"
 
 
+class ArchiveActor(StrEnum):
+    """Кто выполняет команду archive engine."""
+
+    USER = "user"
+    AGENT = "agent"
+    TOOL = "tool"
+
+
+class ArchiveScope(StrEnum):
+    """Базовые scopes команд archive engine."""
+
+    READ = "archive.read"
+    WRITE = "archive.write"
+    APPEND = "archive.append"
+    DELETE = "archive.delete"
+
+
+class ArchiveValidationError(ValueError):
+    """Manifest/kind/axis validation failed before storage."""
+
+
+class ArchivePermissionError(PermissionError):
+    """Actor не имеет нужного scope."""
+
+
+@dataclass(frozen=True, slots=True)
+class CommandContext:
+    """Контекст команды: actor и scopes; identity проверяется Agora."""
+
+    actor: ArchiveActor
+    scopes: frozenset[ArchiveScope] = frozenset()
+    subject_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.actor, ArchiveActor):
+            object.__setattr__(self, "actor", ArchiveActor(self.actor))
+        try:
+            scopes = frozenset(ArchiveScope(scope) for scope in self.scopes)
+        except ValueError as error:
+            raise ValueError(f"unknown archive scope: {error}") from error
+        object.__setattr__(self, "scopes", scopes)
+        if self.subject_id is not None and not self.subject_id.strip():
+            raise ValueError("subject_id must be non-empty or None")
+
+    def allows(self, scope: ArchiveScope) -> bool:
+        return scope in self.scopes
+
+    def require(self, scope: ArchiveScope) -> None:
+        if not self.allows(scope):
+            raise ArchivePermissionError(f"actor {self.actor.value!r} lacks scope {scope.value!r}")
+
+
 __all__ = [
     "ARCHIVE_TYPE_CONTRACT",
     "ARCHIVE_TYPE_CONTRACT_RANGE",
     "LOCAL_ID_RE",
     "NAMESPACE_RE",
+    "ArchiveActor",
+    "ArchivePermissionError",
+    "ArchiveScope",
     "ArchiveTypeManifest",
+    "ArchiveValidationError",
+    "CommandContext",
 ]

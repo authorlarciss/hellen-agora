@@ -4,6 +4,7 @@ from hellen_agora.beta.public import ARCHIVE_TYPE_ENTRY_GROUP as ARCHIVE_TYPE_EN
 from hellen_agora.beta.public import ENTRY_GROUPS as ENTRY_GROUPS
 from hellen_agora.beta.public import ArchiveEngine as ArchiveEngine
 from hellen_agora.beta.public import ArchiveStorage as ArchiveStorage
+from hellen_agora.beta.public import ArchiveTypeDisabledError as ArchiveTypeDisabledError
 from hellen_agora.beta.public import ArchiveTypeRegistry as ArchiveTypeRegistry
 from hellen_agora.beta.public import ArchiveTypeRegistryState as ArchiveTypeRegistryState
 from hellen_agora.beta.public import EntryPointLike as EntryPointLike
@@ -16,6 +17,7 @@ from hellen_agora.beta.public import discover_archive_types as discover_archive_
 
 __all__ = [
     "ARCHIVE_TYPE_ENTRY_GROUP",
+    "ArchiveTypeDisabledError",
     "ArchiveEngine",
     "ArchiveStorage",
     "ArchiveTypeRegistry",
