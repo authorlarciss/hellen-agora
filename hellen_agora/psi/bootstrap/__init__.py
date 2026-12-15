@@ -12,7 +12,7 @@ from hellen_agora.psi.context import Context
 from hellen_agora.psi.contracts.alpha import ARCHIVE_TYPE_CONTRACT, ARCHIVE_TYPE_CONTRACT_RANGE
 from hellen_agora.psi.contracts.beta import ArchiveEngine, ArchiveTypeRegistry, PluginRegistry
 from hellen_agora.psi.contracts.delta import AgoraResolver, StorageAdapter
-from hellen_agora.psi.contracts.gamma import AgoraApi
+from hellen_agora.psi.contracts.gamma import AgoraApi, ArchiveApi
 from hellen_agora.psi.contracts.mu import CORE_CONTRACT, CORE_CONTRACT_RANGE
 from hellen_agora.psi.contracts.sigma import LoggingConfig, setup_logging
 
@@ -41,6 +41,11 @@ def build_archive_engine(
     return ArchiveEngine(actual_registry, StorageAdapter(actual_storage))
 
 
+def build_archive_api(engine: ArchiveEngine | None = None) -> ArchiveApi:
+    """Собрать read-only Archive HTTP API поверх ArchiveEngine."""
+    return ArchiveApi(engine or build_archive_engine())
+
+
 def build_application(level: str = "INFO") -> Application:
     """Собрать каркасное приложение: контекст и журналирование."""
     context = Context()
@@ -48,4 +53,4 @@ def build_application(level: str = "INFO") -> Application:
     return Application(context)
 
 
-__all__ = ["build_api", "build_archive_engine", "build_application"]
+__all__ = ["build_api", "build_archive_api", "build_archive_engine", "build_application"]

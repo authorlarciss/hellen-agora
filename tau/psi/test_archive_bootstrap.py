@@ -9,3 +9,12 @@ async def test_build_archive_engine() -> None:
     engine = build_archive_engine()
     assert engine.types == ()
     assert await engine.count() == 0
+
+
+async def test_build_archive_api() -> None:
+    from hellen_agora.psi.bootstrap import build_archive_api
+
+    api = build_archive_api()
+    response = await api.handle("GET", "/api/v1/health")
+    assert response.status == 200
+    assert response.body == {"status": "ok"}

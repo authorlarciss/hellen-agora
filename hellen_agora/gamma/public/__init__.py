@@ -7,6 +7,9 @@ from hellen_agora.gamma.public.api_contract import API_VERSION as API_VERSION
 from hellen_agora.gamma.public.api_contract import ENDPOINTS as ENDPOINTS
 from hellen_agora.gamma.public.api_contract import OPEN_PATHS as OPEN_PATHS
 from hellen_agora.gamma.public.api_contract import accepts_api as accepts_api
+from hellen_agora.gamma.public.archive_api import ArchiveApi as ArchiveApi
+from hellen_agora.gamma.public.archive_api import ArchiveResponse as ArchiveResponse
+from hellen_agora.gamma.public.archive_api import archive_card as archive_card
 from hellen_agora.gamma.public.cli import main as main
 from hellen_agora.gamma.public.http_api import DEFAULT_LIMIT as DEFAULT_LIMIT
 from hellen_agora.gamma.public.http_api import IMPLEMENTED as IMPLEMENTED
@@ -26,6 +29,9 @@ __all__ = [
     "MAX_LIMIT",
     "OPEN_PATHS",
     "AgoraApi",
+    "ArchiveApi",
+    "ArchiveResponse",
+    "archive_card",
     "AgoraHandler",
     "Response",
     "accepts_api",
