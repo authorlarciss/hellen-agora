@@ -92,3 +92,29 @@ def test_disable_enable_lifecycle() -> None:
         registry.get("acme.notes")
     registry.enable("acme.notes")
     assert registry.get("acme.notes").canonical_type == "acme.notes"
+
+
+def test_mapping_with_axes_and_policies() -> None:
+    from hellen_axis.psi.contracts.alpha import (
+        AxisDefinition,
+        AxisKind,
+        Kind,
+        KindPolicy,
+        MutationMode,
+    )
+
+    point = FakeEntryPoint(
+        "typed",
+        ARCHIVE_TYPE_ENTRY_GROUP,
+        {
+            "namespace": "acme",
+            "type_id": "typed",
+            "object_kinds": ["turn"],
+            "axes": [AxisDefinition(name="title", kind=AxisKind.TEXT)],
+            "kind_policies": [KindPolicy(kind=Kind("turn"), mutation=MutationMode.APPEND_ONLY)],
+        },
+    )
+    registry = ArchiveTypeRegistry([point])
+    manifest = registry.get("acme.typed")
+    assert manifest.canonical_axes[0].name == "acme.typed.title"
+    assert manifest.canonical_kind_policies[0].kind == Kind("acme.typed.turn")

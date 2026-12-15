@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -15,6 +16,7 @@ from hellen_axis.psi.contracts.alpha import (
     Kind,
     Query,
     QueryResult,
+    StorageSchema,
 )
 
 from hellen_agora.beta.public.archive_registry import ArchiveTypeRegistry
@@ -48,6 +50,10 @@ class ArchiveStorage(Protocol):
 
     async def query(self, query: Query) -> QueryResult: ...
 
+    async def get_schema(self) -> StorageSchema: ...
+
+    async def set_schema(self, schema: StorageSchema) -> builtins.list[DomainError]: ...
+
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
@@ -71,6 +77,7 @@ class ArchiveEngine:
         self._registry = registry
         self._storage = storage
         self._clock = clock or _utc_now
+        self._manifests_synced = False
 
     @property
     def types(self) -> tuple[ArchiveTypeManifest, ...]:
@@ -86,6 +93,53 @@ class ArchiveEngine:
         raise ArchiveValidationError(
             f"kind {str(kind)!r} is not declared by an active archive type"
         )
+
+    async def sync_manifests(self, *, force: bool = False) -> builtins.list[str]:
+        """Перенести оси/политики active manifests в StorageSchema.
+
+        Возвращает список изменённых canonical axis/kind ids. Старые
+        manifest без axes/kind_policies ничего не меняют.
+        """
+        if self._manifests_synced and not force:
+            return []
+        current = await self._storage.get_schema()
+        axes_by_name = {axis.name: axis for axis in current.user_axes}
+        policies_by_kind = {str(policy.kind): policy for policy in current.kind_policies}
+        changed: list[str] = []
+
+        for manifest in self._registry.available:
+            for axis in manifest.canonical_axes:
+                existing_axis = axes_by_name.get(axis.name)
+                if existing_axis is None:
+                    axes_by_name[axis.name] = axis
+                    changed.append(axis.name)
+                elif existing_axis != axis:
+                    raise ArchiveValidationError(
+                        f"axis {axis.name!r} conflicts with existing storage schema"
+                    )
+            for policy in manifest.canonical_kind_policies:
+                kind = str(policy.kind)
+                existing_policy = policies_by_kind.get(kind)
+                if existing_policy is None:
+                    policies_by_kind[kind] = policy
+                    changed.append(kind)
+                elif existing_policy != policy:
+                    raise ArchiveValidationError(
+                        f"kind policy {kind!r} conflicts with existing storage schema"
+                    )
+
+        if changed:
+            schema = StorageSchema(
+                version=current.version + 1,
+                axes=tuple(axes_by_name.values()),
+                kind_policies=tuple(policies_by_kind.values()),
+            )
+            errors = await self._storage.set_schema(schema)
+            if errors:
+                detail = "; ".join(str(error) for error in errors)
+                raise ArchiveValidationError(f"cannot apply archive manifests: {detail}")
+        self._manifests_synced = True
+        return changed
 
     def _validate_entity(self, entity: Entity) -> ArchiveTypeManifest:
         manifest = self._manifest_for_kind(entity.kind)
@@ -109,16 +163,19 @@ class ArchiveEngine:
         expected_rev: int | None = None,
     ) -> list[DomainError]:
         _require(context, ArchiveScope.WRITE)
+        await self.sync_manifests()
         self._validate_entity(entity)
         return await self._storage.put(entity, expected_rev=expected_rev)
 
     async def append(self, entity: Entity, context: CommandContext) -> list[DomainError]:
         _require(context, ArchiveScope.APPEND)
+        await self.sync_manifests()
         self._validate_entity(entity)
         return await self._storage.put(entity, expected_rev=0)
 
     async def delete(self, entity_id: EntityId, context: CommandContext) -> list[DomainError]:
         _require(context, ArchiveScope.DELETE)
+        await self.sync_manifests()
         existing = await self._storage.get(entity_id)
         if existing is None:
             return [
@@ -145,6 +202,7 @@ class ArchiveEngine:
         return await self._storage.count()
 
     async def query(self, query: Query) -> QueryResult:
+        await self.sync_manifests()
         return await self._storage.query(query)
 
 

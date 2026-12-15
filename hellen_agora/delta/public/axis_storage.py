@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
-from hellen_axis.psi.contracts.alpha import DomainError, Entity, EntityId, Query, QueryResult
+import builtins
+
+from hellen_axis.psi.contracts.alpha import (
+    DomainError,
+    Entity,
+    EntityId,
+    Query,
+    QueryResult,
+    StorageSchema,
+)
 from hellen_storage.psi.contracts.alpha import IStorageEngine
 
 
@@ -29,6 +38,12 @@ class StorageAdapter:
 
     async def query(self, query: Query) -> QueryResult:
         return await self._storage.query(query)
+
+    async def get_schema(self) -> StorageSchema:
+        return await self._storage.get_schema()
+
+    async def set_schema(self, schema: StorageSchema) -> builtins.list[DomainError]:
+        return await self._storage.set_schema(schema)
 
 
 AxisStorageAdapter = StorageAdapter

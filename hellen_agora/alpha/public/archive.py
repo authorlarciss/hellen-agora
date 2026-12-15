@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
+
+from hellen_axis.psi.contracts.alpha import AxisDefinition, Kind, KindPolicy
 
 #: Ecosystem namespace: `hellen` — first-party, `acme`/`com.acme` — third-party.
 NAMESPACE_RE = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*")
@@ -36,6 +38,8 @@ class ArchiveTypeManifest:
     requires_contract: str = ARCHIVE_TYPE_CONTRACT_RANGE
     object_kinds: tuple[str, ...] = ()
     axis_ids: tuple[str, ...] = ()
+    axes: tuple[AxisDefinition, ...] = ()
+    kind_policies: tuple[KindPolicy, ...] = ()
     description: str = ""
     first_party: bool = False
 
@@ -58,13 +62,47 @@ class ArchiveTypeManifest:
             raise ValueError("object kind must be a local lower-case id")
         if len(set(object_kinds)) != len(object_kinds):
             raise ValueError("duplicate object kind")
+        axes = tuple(self.axes)
+        axis_names: list[str] = []
+        for axis in axes:
+            if not isinstance(axis, AxisDefinition):
+                raise ValueError("axes must contain AxisDefinition")
+            if axis.name == "kind":
+                raise ValueError("axis 'kind' is built-in and cannot be declared")
+            if LOCAL_ID_RE.fullmatch(axis.name) is None:
+                raise ValueError(f"manifest axis {axis.name!r} must be a local lower-case id")
+            axis_names.append(axis.name)
+        if len(set(axis_names)) != len(axis_names):
+            raise ValueError("duplicate axis definition")
+
         axis_ids = tuple(self.axis_ids)
         if any(LOCAL_ID_RE.fullmatch(axis) is None for axis in axis_ids):
             raise ValueError("axis id must be a local lower-case id")
         if len(set(axis_ids)) != len(axis_ids):
             raise ValueError("duplicate axis id")
+        if axes:
+            if axis_ids and set(axis_ids) != set(axis_names):
+                raise ValueError("axis_ids must match axes names")
+            axis_ids = tuple(axis_names)
+
+        policies = tuple(self.kind_policies)
+        policy_kinds: list[str] = []
+        for policy in policies:
+            if not isinstance(policy, KindPolicy):
+                raise ValueError("kind_policies must contain KindPolicy")
+            kind_name = str(policy.kind)
+            if LOCAL_ID_RE.fullmatch(kind_name) is None:
+                raise ValueError(f"manifest kind policy {kind_name!r} must be local")
+            if kind_name not in object_kinds:
+                raise ValueError(f"kind policy {kind_name!r} is not declared in object_kinds")
+            policy_kinds.append(kind_name)
+        if len(set(policy_kinds)) != len(policy_kinds):
+            raise ValueError("duplicate kind policy")
+
         object.__setattr__(self, "object_kinds", object_kinds)
         object.__setattr__(self, "axis_ids", axis_ids)
+        object.__setattr__(self, "axes", axes)
+        object.__setattr__(self, "kind_policies", policies)
 
     @property
     def canonical_type(self) -> str:
@@ -78,6 +116,17 @@ class ArchiveTypeManifest:
     @property
     def canonical_kind_ids(self) -> tuple[str, ...]:
         return tuple(self.canonical_kind(kind) for kind in self.object_kinds)
+
+    @property
+    def canonical_axes(self) -> tuple[AxisDefinition, ...]:
+        return tuple(replace(axis, name=self.canonical_axis(axis.name)) for axis in self.axes)
+
+    @property
+    def canonical_kind_policies(self) -> tuple[KindPolicy, ...]:
+        return tuple(
+            replace(policy, kind=Kind(self.canonical_kind(str(policy.kind))))
+            for policy in self.kind_policies
+        )
 
     def canonical_kind(self, kind: str) -> str:
         """`<type>.<kind>` для локального kind."""

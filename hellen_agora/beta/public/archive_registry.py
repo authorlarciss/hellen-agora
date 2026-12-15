@@ -135,8 +135,12 @@ def _from_mapping(data: Mapping[str, Any], name: str) -> ArchiveTypeManifest | R
     try:
         object_kinds = data.get("object_kinds", ())
         axis_ids = data.get("axis_ids", ())
+        axes = data.get("axes", ())
+        kind_policies = data.get("kind_policies", ())
         if not isinstance(object_kinds, (list, tuple)) or not isinstance(axis_ids, (list, tuple)):
             raise ValueError("object_kinds/axis_ids must be sequences")
+        if not isinstance(axes, (list, tuple)) or not isinstance(kind_policies, (list, tuple)):
+            raise ValueError("axes/kind_policies must be sequences")
         return ArchiveTypeManifest(
             namespace=namespace,
             type_id=type_id,
@@ -144,6 +148,8 @@ def _from_mapping(data: Mapping[str, Any], name: str) -> ArchiveTypeManifest | R
             requires_contract=requires,
             object_kinds=tuple(str(item) for item in object_kinds),
             axis_ids=tuple(str(item) for item in axis_ids),
+            axes=tuple(axes),
+            kind_policies=tuple(kind_policies),
             description=str(data.get("description", "")),
             first_party=_first_party(data.get("first_party", False)),
         )

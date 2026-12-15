@@ -62,3 +62,61 @@ def test_command_context_scopes_and_actor() -> None:
         ctx.require(ArchiveScope.WRITE)
     with pytest.raises(ValueError):
         CommandContext(actor="unknown")  # type: ignore[arg-type]
+
+
+def test_manifest_axes_and_kind_policies() -> None:
+    from hellen_axis.psi.contracts.alpha import (
+        AxisDefinition,
+        AxisKind,
+        Kind,
+        KindPolicy,
+        MutationMode,
+    )
+
+    manifest = ArchiveTypeManifest(
+        namespace="hellen",
+        type_id="agent",
+        first_party=True,
+        object_kinds=("session", "turn"),
+        axes=(AxisDefinition(name="title", kind=AxisKind.TEXT),),
+        kind_policies=(KindPolicy(kind=Kind("turn"), mutation=MutationMode.APPEND_ONLY),),
+    )
+    assert manifest.axis_ids == ("title",)
+    assert manifest.canonical_axes[0].name == "hellen.agent.title"
+    assert manifest.canonical_kind_policies[0].kind == Kind("hellen.agent.turn")
+    assert manifest.canonical_kind_policies[0].mutation is MutationMode.APPEND_ONLY
+
+
+def test_manifest_rejects_invalid_axes_and_policies() -> None:
+    from hellen_axis.psi.contracts.alpha import (
+        AxisDefinition,
+        AxisKind,
+        Kind,
+        KindPolicy,
+        MutationMode,
+    )
+
+    with pytest.raises(ValueError):
+        ArchiveTypeManifest(
+            namespace="hellen",
+            type_id="agent",
+            first_party=True,
+            axes=(AxisDefinition(name="hellen.agent.title", kind=AxisKind.TEXT),),
+        )
+    with pytest.raises(ValueError):
+        ArchiveTypeManifest(
+            namespace="hellen",
+            type_id="agent",
+            first_party=True,
+            object_kinds=("turn",),
+            axes=(AxisDefinition(name="title", kind=AxisKind.TEXT),),
+            axis_ids=("other",),
+        )
+    with pytest.raises(ValueError):
+        ArchiveTypeManifest(
+            namespace="hellen",
+            type_id="agent",
+            first_party=True,
+            object_kinds=("turn",),
+            kind_policies=(KindPolicy(kind=Kind("unknown"), mutation=MutationMode.IMMUTABLE),),
+        )

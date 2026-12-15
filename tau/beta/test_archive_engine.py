@@ -161,3 +161,36 @@ async def test_disabled_type_blocks_writes() -> None:
     registry.disable("hellen.agent")
     with pytest.raises(ArchiveValidationError):
         await engine.put(note(), context(ArchiveActor.USER, ArchiveScope.WRITE))
+
+
+async def test_manifest_axes_and_policies_are_applied_to_storage() -> None:
+    manifest = ArchiveTypeManifest(
+        namespace="hellen",
+        type_id="agent",
+        first_party=True,
+        object_kinds=("note", "turn"),
+        axes=(AxisDefinition(name="title", kind=AxisKind.TEXT),),
+        kind_policies=(
+            KindPolicy(
+                kind=Kind("turn"),
+                mutation=MutationMode.APPEND_ONLY,
+                delete=DeleteMode.FORBID,
+            ),
+        ),
+    )
+    registry = ArchiveTypeRegistry([], builtins=[manifest])
+    storage = StorageAdapter(StorageResolver().make_memory_storage())
+    engine = ArchiveEngine(registry, storage, clock=lambda: datetime(2026, 2, 1, tzinfo=UTC))
+    changed = await engine.sync_manifests()
+    assert changed == ["hellen.agent.title", "hellen.agent.turn"]
+
+    schema = await storage.get_schema()
+    assert schema.axis("hellen.agent.title") is not None
+    assert schema.policy("hellen.agent.turn").mutation is MutationMode.APPEND_ONLY
+    assert schema.policy("hellen.agent.turn").delete is DeleteMode.FORBID
+
+    writer = context(ArchiveActor.USER, ArchiveScope.WRITE, ArchiveScope.APPEND)
+    turn = note("t-1", kind="hellen.agent.turn")
+    assert await engine.append(turn, writer) == []
+    errors = await engine.put(turn, writer)
+    assert [error.code for error in errors] == [ErrorCode.APPEND_ONLY_OBJECT]
