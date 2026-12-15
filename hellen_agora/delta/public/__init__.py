@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hellen_agora.delta.public.axis_storage import AxisStorageAdapter as AxisStorageAdapter
 from hellen_agora.delta.public.resolver import AgoraResolver as AgoraResolver
 
-__all__ = ["AgoraResolver"]
+__all__ = ["AgoraResolver", "AxisStorageAdapter"]

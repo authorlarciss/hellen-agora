@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from hellen_axis.psi.contracts.delta import DeltaResolver, IStorageEngine
+
 from hellen_agora.psi.application import Application
 from hellen_agora.psi.context import Context
-from hellen_agora.psi.contracts.beta import PluginRegistry
-from hellen_agora.psi.contracts.delta import AgoraResolver
+from hellen_agora.psi.contracts.alpha import ARCHIVE_TYPE_CONTRACT, ARCHIVE_TYPE_CONTRACT_RANGE
+from hellen_agora.psi.contracts.beta import ArchiveEngine, ArchiveTypeRegistry, PluginRegistry
+from hellen_agora.psi.contracts.delta import AgoraResolver, AxisStorageAdapter
 from hellen_agora.psi.contracts.gamma import AgoraApi
 from hellen_agora.psi.contracts.mu import CORE_CONTRACT, CORE_CONTRACT_RANGE
 from hellen_agora.psi.contracts.sigma import LoggingConfig, setup_logging
@@ -24,6 +27,19 @@ def build_api(root: Path | str) -> AgoraApi:
     return AgoraApi(registry, provider, "ledger")
 
 
+def build_archive_engine(
+    registry: ArchiveTypeRegistry | None = None,
+    storage: IStorageEngine | None = None,
+) -> ArchiveEngine:
+    """Собрать базовый archive engine поверх axis storage."""
+    actual_registry = registry or ArchiveTypeRegistry(
+        core_contract=ARCHIVE_TYPE_CONTRACT,
+        product_range=ARCHIVE_TYPE_CONTRACT_RANGE,
+    )
+    actual_storage = storage or DeltaResolver().make_memory_storage()
+    return ArchiveEngine(actual_registry, AxisStorageAdapter(actual_storage))
+
+
 def build_application(level: str = "INFO") -> Application:
     """Собрать каркасное приложение: контекст и журналирование."""
     context = Context()
@@ -31,4 +47,4 @@ def build_application(level: str = "INFO") -> Application:
     return Application(context)
 
 
-__all__ = ["build_api", "build_application"]
+__all__ = ["build_api", "build_archive_engine", "build_application"]

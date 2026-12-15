@@ -49,7 +49,7 @@ domain = "agora"
 primary_role = "psi"
 modules = ["alpha", "beta", "delta", "epsilon", "gamma", "iota", "mu", "sigma", "zeta", "psi"]
 provides = []
-consumes = ["IProvider"]
+consumes = ["IProvider", "IStorageEngine"]
 
 [tool.ruff]
 line-length = 100
