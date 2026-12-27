@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import builtins
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import UTC, datetime
 from typing import Protocol
 
 from hellen_axis.psi.contracts.alpha import (
+    AxisDefinition,
     DomainError,
     Entity,
     EntityId,
@@ -57,6 +58,37 @@ class ArchiveStorage(Protocol):
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+def _axis_non_value_fields_equal(
+    existing: AxisDefinition,
+    candidate: AxisDefinition,
+) -> bool:
+    """Compare every AxisDefinition field except categorical values."""
+    for item in fields(AxisDefinition):
+        if item.name == "values":
+            continue
+        if getattr(existing, item.name) != getattr(candidate, item.name):
+            return False
+    return True
+
+
+def _axis_additive_evolution(
+    existing: AxisDefinition,
+    candidate: AxisDefinition,
+) -> bool:
+    """Return True for safe additive vocabulary growth.
+
+    All axis semantics (name/kind/strict/multi/target/required/searchable/
+    sortable/description/display/unit) must stay identical and every existing
+    categorical value must remain present in the updated manifest axis.
+    Existing values may be extended with additional vocabulary values.
+    """
+    if existing == candidate:
+        return False
+    if not _axis_non_value_fields_equal(existing, candidate):
+        return False
+    return set(existing.values).issubset(set(candidate.values))
 
 
 class ArchiveEngine:
@@ -114,9 +146,13 @@ class ArchiveEngine:
                     axes_by_name[axis.name] = axis
                     changed.append(axis.name)
                 elif existing_axis != axis:
-                    raise ArchiveValidationError(
-                        f"axis {axis.name!r} conflicts with existing storage schema"
-                    )
+                    if _axis_additive_evolution(existing_axis, axis):
+                        axes_by_name[axis.name] = axis
+                        changed.append(axis.name)
+                    else:
+                        raise ArchiveValidationError(
+                            f"axis {axis.name!r} conflicts with existing storage schema"
+                        )
             for policy in manifest.canonical_kind_policies:
                 kind = str(policy.kind)
                 existing_policy = policies_by_kind.get(kind)
