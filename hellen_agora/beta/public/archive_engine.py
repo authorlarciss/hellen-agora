@@ -112,6 +112,18 @@ class ArchiveEngine:
         self._manifests_synced = False
 
     @property
+    def registry(self) -> ArchiveTypeRegistry:
+        return self._registry
+
+    @property
+    def storage(self) -> ArchiveStorage:
+        return self._storage
+
+    @property
+    def clock(self) -> Callable[[], datetime]:
+        return self._clock
+
+    @property
     def types(self) -> tuple[ArchiveTypeManifest, ...]:
         return self._registry.available
 

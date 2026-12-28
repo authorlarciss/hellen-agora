@@ -8,7 +8,12 @@ from hellen_storage.psi.contracts.delta import StorageResolver
 from hellen_agora.psi.application import Application
 from hellen_agora.psi.context import Context
 from hellen_agora.psi.contracts.alpha import ARCHIVE_TYPE_CONTRACT, ARCHIVE_TYPE_CONTRACT_RANGE
-from hellen_agora.psi.contracts.beta import ArchiveEngine, ArchiveTypeRegistry
+from hellen_agora.psi.contracts.beta import (
+    ARCHIVE_CATALOG_MANIFEST,
+    ArchiveCatalog,
+    ArchiveEngine,
+    ArchiveTypeRegistry,
+)
 from hellen_agora.psi.contracts.delta import StorageAdapter
 from hellen_agora.psi.contracts.gamma import ArchiveApi
 from hellen_agora.psi.contracts.sigma import LoggingConfig, setup_logging
@@ -27,6 +32,18 @@ def build_archive_engine(
     return ArchiveEngine(actual_registry, StorageAdapter(actual_storage))
 
 
+def build_archive_catalog(
+    engine: ArchiveEngine | None = None,
+    storage: IStorageEngine | None = None,
+) -> ArchiveCatalog:
+    """Собрать archive catalog поверх ArchiveEngine/hellen-storage."""
+    if engine is not None:
+        return ArchiveCatalog(engine)
+    registry = ArchiveTypeRegistry(builtins=[ARCHIVE_CATALOG_MANIFEST])
+    actual_engine = build_archive_engine(registry=registry, storage=storage)
+    return ArchiveCatalog(actual_engine)
+
+
 def build_archive_api(engine: ArchiveEngine | None = None) -> ArchiveApi:
     """Собрать read-only Archive HTTP API поверх ArchiveEngine."""
     return ArchiveApi(engine or build_archive_engine())
@@ -39,4 +56,9 @@ def build_application(level: str = "INFO") -> Application:
     return Application(context)
 
 
-__all__ = ["build_archive_api", "build_archive_engine", "build_application"]
+__all__ = [
+    "build_archive_api",
+    "build_archive_catalog",
+    "build_archive_engine",
+    "build_application",
+]
