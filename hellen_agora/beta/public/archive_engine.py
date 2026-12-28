@@ -3,22 +3,29 @@
 from __future__ import annotations
 
 import builtins
+import contextlib
+from collections import deque
 from collections.abc import Callable, Sequence
-from dataclasses import fields, replace
+from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime
 from typing import Protocol
 
 from hellen_axis.psi.contracts.alpha import (
     DEFAULT_ARCHIVE_ID,
     AxisDefinition,
+    AxisKind,
+    DeleteMode,
     DomainError,
     Entity,
     EntityId,
     ErrorCode,
     Kind,
+    MutationMode,
+    OnDelete,
     Query,
     QueryResult,
     ReferenceLink,
+    ReferenceValue,
     StorageSchema,
     validate_archive_id,
 )
@@ -96,6 +103,37 @@ def _archive_scope(value: str | ArchiveId) -> str:
         raise ArchiveValidationError(f"invalid archive_id: {error}") from error
 
 
+def _resolve_limit(
+    primary: int | None,
+    alias: int | None,
+    *,
+    name: str,
+) -> int | None:
+    if primary is not None and alias is not None and primary != alias:
+        raise ValueError(f"conflicting {name} values")
+    value = primary if primary is not None else alias
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{name} must be a positive integer or None")
+    return value
+
+
+def _effective_limit(
+    configured: int | None,
+    canonical: int,
+    alias: int,
+    default: int,
+) -> int:
+    if configured is not None:
+        return configured
+    if canonical != default:
+        return canonical
+    if alias != default:
+        return alias
+    return default
+
+
 def _axis_non_value_fields_equal(
     existing: AxisDefinition,
     candidate: AxisDefinition,
@@ -127,12 +165,36 @@ def _axis_additive_evolution(
     return set(existing.values).issubset(set(candidate.values))
 
 
+#: Default cascade safety limits (nodes include the initial delete target).
+CASCADE_MAX_NODES = 256
+CASCADE_MAX_DEPTH = 32
+MAX_CASCADE_NODES = CASCADE_MAX_NODES
+MAX_CASCADE_DEPTH = CASCADE_MAX_DEPTH
+DEFAULT_CASCADE_MAX_NODES = CASCADE_MAX_NODES
+DEFAULT_CASCADE_MAX_DEPTH = CASCADE_MAX_DEPTH
+
+
+@dataclass(slots=True)
+class _DeletePlan:
+    target: Entity
+    tombstones: tuple[Entity, ...]
+    updates: tuple[tuple[Entity, Entity], ...]
+    deleted_at: datetime
+
+
 class ArchiveEngine:
     """Generic archive engine поверх registry и storage.
 
     Manifest/kind/axis validation и actor scopes — здесь. KindPolicy
     (mutation/delete) применяет storage (axis contract 11); engine не
     дублирует его правила.
+
+    ``delete`` enforces incoming-reference ``on_delete`` policies from the
+    storage schema (``restrict`` default, ``cascade``, ``set_null``,
+    ``retain``). Policies are evaluated for every visible same-archive
+    ``ReferenceValue`` link regardless of ``ref_class``: soft references are
+    included and follow their axis policy; the recommended soft policy is
+    ``retain``. Cross-archive reference enforcement is not implemented yet.
     """
 
     def __init__(
@@ -142,12 +204,36 @@ class ArchiveEngine:
         *,
         clock: Callable[[], datetime] | None = None,
         archive_id: str | ArchiveId = DEFAULT_ARCHIVE_ID,
+        cascade_max_nodes: int | None = None,
+        cascade_max_depth: int | None = None,
+        max_cascade_nodes: int | None = None,
+        max_cascade_depth: int | None = None,
     ) -> None:
         self._registry = registry
         self._storage = storage
         self._clock = clock or _utc_now
         self._archive_id = _archive_scope(archive_id)
         self._manifests_synced = False
+        nodes_limit = _resolve_limit(
+            cascade_max_nodes,
+            max_cascade_nodes,
+            name="cascade_max_nodes",
+        )
+        depth_limit = _resolve_limit(
+            cascade_max_depth,
+            max_cascade_depth,
+            name="cascade_max_depth",
+        )
+        self._cascade_max_nodes = nodes_limit
+        self._cascade_max_depth = depth_limit
+
+    @property
+    def cascade_max_nodes(self) -> int:
+        return self._cascade_max_nodes if self._cascade_max_nodes is not None else CASCADE_MAX_NODES
+
+    @property
+    def cascade_max_depth(self) -> int:
+        return self._cascade_max_depth if self._cascade_max_depth is not None else CASCADE_MAX_DEPTH
 
     @property
     def archive_id(self) -> str:
@@ -283,6 +369,16 @@ class ArchiveEngine:
         return await self._storage.put(entity, expected_rev=0)
 
     async def delete(self, entity_id: EntityId, context: CommandContext) -> list[DomainError]:
+        """Tombstone an entity after enforcing incoming-reference policies.
+
+        Incoming visible links in the current archive are resolved with
+        ``storage.references_to`` and checked against the schema axis
+        ``on_delete`` policy. ``restrict`` always wins over other policies.
+        ``set_null`` preflights ``required`` axes and immutable/append-only
+        source kinds before writing; ``cascade`` preflights delete policies,
+        is cycle-safe and bounded by ``cascade_max_nodes`` /
+        ``cascade_max_depth``. Soft links participate by their axis policy.
+        """
         _require(context, ArchiveScope.DELETE)
         await self.sync_manifests()
         existing = await self._storage.get(entity_id, archive_id=self._archive_id)
@@ -295,8 +391,240 @@ class ArchiveEngine:
                 )
             ]
         self._validate_entity(existing)
-        tombstone = replace(existing, deleted_at=self._clock())
-        return await self._storage.put(tombstone, expected_rev=existing.rev)
+        schema = await self._storage.get_schema()
+        plan, errors = await self._build_delete_plan(entity_id, existing, schema)
+        if errors:
+            return errors
+        assert plan is not None
+        return await self._execute_delete_plan(plan)
+
+    async def _incoming_links(
+        self,
+        entity_id: EntityId,
+        schema: StorageSchema,
+        source_cache: dict[EntityId, Entity | None],
+    ) -> list[tuple[ReferenceLink, Entity, AxisDefinition | None]]:
+        links = await self._storage.references_to(
+            entity_id,
+            include_deleted=False,
+            archive_id=self._archive_id,
+        )
+        resolved: list[tuple[ReferenceLink, Entity, AxisDefinition | None]] = []
+        for link in sorted(links, key=lambda item: (item.axis, str(item.entity_id))):
+            if link.entity_id == entity_id:
+                continue
+            if link.entity_id not in source_cache:
+                source_cache[link.entity_id] = await self._storage.get(
+                    link.entity_id,
+                    archive_id=self._archive_id,
+                )
+            source = source_cache[link.entity_id]
+            if source is None or source.deleted_at is not None:
+                continue
+            self._check_entity_archive(source)
+            resolved.append((link, source, schema.axis(link.axis)))
+        return resolved
+
+    async def _build_delete_plan(
+        self,
+        target_id: EntityId,
+        target: Entity,
+        schema: StorageSchema,
+    ) -> tuple[_DeletePlan | None, list[DomainError]]:
+        deleted_at = self._clock()
+        queue: deque[tuple[EntityId, int]] = deque([(target_id, 0)])
+        nodes: dict[EntityId, Entity] = {target_id: target}
+        depths: dict[EntityId, int] = {target_id: 0}
+        source_cache: dict[EntityId, Entity | None] = {target_id: target}
+        restrict_links: list[tuple[EntityId, ReferenceLink, Entity]] = []
+        set_null_links: list[tuple[EntityId, ReferenceLink, Entity, AxisDefinition]] = []
+        limit_error: str | None = None
+
+        while queue:
+            node_id, depth = queue.popleft()
+            incoming = await self._incoming_links(node_id, schema, source_cache)
+            for link, source, axis in incoming:
+                policy = axis.on_delete if axis is not None else OnDelete.RESTRICT
+                if axis is None or axis.kind is not AxisKind.REFERENCE:
+                    policy = OnDelete.RESTRICT
+                if policy is OnDelete.RESTRICT:
+                    restrict_links.append((node_id, link, source))
+                    continue
+                if policy is OnDelete.CASCADE:
+                    if source.id in nodes:
+                        continue
+                    next_depth = depth + 1
+                    if next_depth > self.cascade_max_depth:
+                        limit_error = f"cascade exceeds max depth {self.cascade_max_depth}"
+                        continue
+                    if len(nodes) >= self.cascade_max_nodes:
+                        limit_error = f"cascade exceeds max nodes {self.cascade_max_nodes}"
+                        continue
+                    nodes[source.id] = source
+                    depths[source.id] = next_depth
+                    queue.append((source.id, next_depth))
+                    continue
+                if policy is OnDelete.SET_NULL:
+                    assert axis is not None
+                    set_null_links.append((node_id, link, source, axis))
+                # RETAIN: keep source untouched, only tombstone the target.
+
+        if restrict_links:
+            ordered_restrict = sorted(
+                restrict_links,
+                key=lambda item: (str(item[0]), item[1].axis, str(item[2].id)),
+            )
+            blocked_id = ordered_restrict[0][0]
+            source_ids = sorted({str(source.id) for _, _, source in restrict_links})
+            axes = sorted({link.axis for _, link, _ in restrict_links})
+            return None, [
+                DomainError(
+                    code=ErrorCode.REFERENCE_IN_USE,
+                    detail=(
+                        "incoming references block deletion: "
+                        f"target={str(blocked_id)!r}, sources={source_ids}, axes={axes}"
+                    ),
+                    axis=axes[0] if len(axes) == 1 else None,
+                    entity_id=blocked_id,
+                )
+            ]
+
+        if limit_error is not None:
+            return None, [
+                DomainError(
+                    code=ErrorCode.CONFLICT,
+                    detail=limit_error,
+                    entity_id=target_id,
+                )
+            ]
+
+        # Preflight delete policies for target and every cascade node before writes.
+        for node_id, node in nodes.items():
+            if schema.policy(node.kind).delete is DeleteMode.FORBID:
+                return None, [
+                    DomainError(
+                        code=ErrorCode.DELETE_FORBIDDEN,
+                        detail=(
+                            f"kind {str(node.kind)!r} does not allow deletion"
+                            + (" (cascade)" if node_id != target_id else "")
+                        ),
+                        entity_id=node_id,
+                    )
+                ]
+
+        # Preflight set_null mutations; combine multiple axes for one source.
+        originals: dict[EntityId, Entity] = {}
+        working: dict[EntityId, Entity] = {}
+        for node_id, link, source, axis in set_null_links:
+            if source.id in nodes:
+                # Cascade already tombstones this source; no field update needed.
+                continue
+            if axis.required:
+                return None, [
+                    DomainError(
+                        code=ErrorCode.REFERENCE_IN_USE,
+                        detail=(
+                            f"set_null is forbidden for required reference axis "
+                            f"{link.axis!r} (source {str(source.id)!r})"
+                        ),
+                        axis=link.axis,
+                        entity_id=source.id,
+                    )
+                ]
+            mutation = schema.policy(source.kind).mutation
+            if mutation is MutationMode.IMMUTABLE:
+                return None, [
+                    DomainError(
+                        code=ErrorCode.IMMUTABLE_OBJECT,
+                        detail=(
+                            f"set_null would modify immutable source {str(source.id)!r} "
+                            f"via axis {link.axis!r}"
+                        ),
+                        axis=link.axis,
+                        entity_id=source.id,
+                    )
+                ]
+            if mutation is MutationMode.APPEND_ONLY:
+                return None, [
+                    DomainError(
+                        code=ErrorCode.APPEND_ONLY_OBJECT,
+                        detail=(
+                            f"set_null would modify append-only source {str(source.id)!r} "
+                            f"via axis {link.axis!r}"
+                        ),
+                        axis=link.axis,
+                        entity_id=source.id,
+                    )
+                ]
+            current = working.get(source.id, source)
+            facets = dict(current.facets)
+            values = facets.get(link.axis)
+            if values is None:
+                continue
+            remaining = tuple(
+                value
+                for value in values
+                if not (isinstance(value, ReferenceValue) and value.target == node_id)
+            )
+            if len(remaining) == len(values):
+                continue
+            originals.setdefault(source.id, source)
+            if remaining:
+                facets[link.axis] = remaining
+            else:
+                facets.pop(link.axis, None)
+            working[source.id] = replace(current, facets=facets)
+
+        updates = tuple(
+            (originals[source_id], working[source_id])
+            for source_id in sorted(working, key=str)
+            if source_id in originals
+        )
+        tombstones = tuple(
+            nodes[node_id] for node_id in sorted(nodes, key=str) if node_id != target_id
+        )
+        return _DeletePlan(
+            target=target,
+            tombstones=tombstones,
+            updates=updates,
+            deleted_at=deleted_at,
+        ), []
+
+    async def _rollback_applied(self, originals: list[Entity]) -> None:
+        for original in reversed(originals):
+            with contextlib.suppress(Exception):
+                current = await self._storage.get(
+                    original.id,
+                    archive_id=self._archive_id,
+                )
+                if current is None:
+                    continue
+                await self._storage.put(original, expected_rev=current.rev)
+
+    async def _execute_delete_plan(self, plan: _DeletePlan) -> list[DomainError]:
+        applied: list[Entity] = []
+        for original, updated in plan.updates:
+            errors = await self._storage.put(updated, expected_rev=original.rev)
+            if errors:
+                await self._rollback_applied(applied)
+                return errors
+            applied.append(original)
+        for original in plan.tombstones:
+            tombstone = replace(original, deleted_at=plan.deleted_at)
+            errors = await self._storage.put(tombstone, expected_rev=original.rev)
+            if errors:
+                await self._rollback_applied(applied)
+                return errors
+            applied.append(original)
+        target_tombstone = replace(plan.target, deleted_at=plan.deleted_at)
+        errors = await self._storage.put(
+            target_tombstone,
+            expected_rev=plan.target.rev,
+        )
+        if errors:
+            await self._rollback_applied(applied)
+            return errors
+        return []
 
     async def get(self, entity_id: EntityId) -> Entity | None:
         entity = await self._storage.get(entity_id, archive_id=self._archive_id)
@@ -344,4 +672,13 @@ def _require(context: CommandContext, scope: ArchiveScope) -> None:
         raise ArchivePermissionError(f"actor {context.actor.value!r} lacks scope {scope.value!r}")
 
 
-__all__ = ["ArchiveEngine", "ArchiveStorage"]
+__all__ = [
+    "CASCADE_MAX_DEPTH",
+    "CASCADE_MAX_NODES",
+    "DEFAULT_CASCADE_MAX_DEPTH",
+    "DEFAULT_CASCADE_MAX_NODES",
+    "MAX_CASCADE_DEPTH",
+    "MAX_CASCADE_NODES",
+    "ArchiveEngine",
+    "ArchiveStorage",
+]
