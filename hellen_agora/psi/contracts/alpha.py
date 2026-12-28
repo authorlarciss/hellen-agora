@@ -1,5 +1,9 @@
 """Контракт alpha для внешнего использования."""
 
+from hellen_axis.psi.contracts.alpha import ARCHIVE_ID_AXIS_NAME as ARCHIVE_ID_AXIS_NAME
+from hellen_axis.psi.contracts.alpha import EntityKey as EntityKey
+from hellen_axis.psi.contracts.alpha import validate_archive_id as validate_archive_id
+
 from hellen_agora.alpha.public import ARCHIVE_CARD_AXES as ARCHIVE_CARD_AXES
 from hellen_agora.alpha.public import ARCHIVE_CARD_KIND as ARCHIVE_CARD_KIND
 from hellen_agora.alpha.public import ARCHIVE_CARD_KIND_ID as ARCHIVE_CARD_KIND_ID
@@ -56,6 +60,9 @@ from hellen_agora.alpha.public import is_reserved_archive_id as is_reserved_arch
 from hellen_agora.alpha.public import manifest as manifest
 
 __all__ = [
+    "ARCHIVE_ID_AXIS_NAME",
+    "EntityKey",
+    "validate_archive_id",
     "CATALOG_NAMESPACE",
     "ARCHIVE_CARD_NAMESPACE",
     "ARCHIVE_CATALOG_ARCHIVE_ID",

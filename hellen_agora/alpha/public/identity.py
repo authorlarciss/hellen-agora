@@ -82,9 +82,14 @@ class ArchiveId:
         return NotImplemented
 
     @classmethod
-    def parse(cls, value: ArchiveId | str | Mapping[str, Any]) -> ArchiveId:
+    def parse(cls, value: ArchiveId | str | Mapping[str, Any] | Any) -> ArchiveId:
         if isinstance(value, cls):
             return value
+        if not isinstance(value, (str, Mapping)):
+            archive_id = getattr(value, "archive_id", None)
+            if archive_id is not None:
+                return cls.parse(archive_id)
+            raise ValueError("archive_id must be a string, mapping or entity")
         if isinstance(value, Mapping):
             raw: Any = value.get("value", value.get("archive_id", value.get("id")))
             if raw is None:
@@ -103,6 +108,7 @@ class ArchiveId:
         return cls.parse(value)
 
     coerce = parse
+    validate = parse
     from_dict = parse
 
     def serialize(self) -> str:
@@ -128,10 +134,18 @@ class ArchiveId:
     def legacy(cls) -> ArchiveId:
         return DEFAULT_LEGACY_ARCHIVE_ID
 
+    @classmethod
+    def from_entity(cls, entity: Any) -> ArchiveId:
+        """Extract and validate the archive scope of an axis Entity."""
+        archive_id = getattr(entity, "archive_id", None)
+        if archive_id is None:
+            raise ValueError("entity has no archive_id")
+        return cls.parse(archive_id)
+
 
 DEFAULT_LEGACY_ARCHIVE_ID = ArchiveId("legacy")
 LEGACY_ARCHIVE_ID = DEFAULT_LEGACY_ARCHIVE_ID
-DEFAULT_ARCHIVE_ID = DEFAULT_LEGACY_ARCHIVE_ID
+DEFAULT_ARCHIVE_ID = DEFAULT_LEGACY_ARCHIVE_ID.value
 DEFAULT_LEGACY_OBJECT_KIND = Kind("legacy.object")
 LEGACY_OBJECT_KIND = DEFAULT_LEGACY_OBJECT_KIND
 
@@ -283,6 +297,20 @@ class ObjectRef:
         )
 
     @classmethod
+    def from_entity(cls, entity: Any) -> ObjectRef:
+        """Build canonical ObjectRef from an axis Entity (archive_id/kind/id)."""
+        archive_id = getattr(entity, "archive_id", None)
+        kind = getattr(entity, "kind", None)
+        object_id = getattr(entity, "id", None)
+        if archive_id is None or kind is None or object_id is None:
+            raise ValueError("entity requires archive_id, kind and id")
+        return cls(
+            archive_id=ArchiveId.parse(archive_id),
+            kind=_validate_kind(kind),
+            object_id=_validate_object_id(str(object_id)),
+        )
+
+    @classmethod
     def same_archive(
         cls,
         archive_id: ArchiveId | str,
@@ -311,6 +339,8 @@ class ObjectRef:
     ) -> ObjectRef:
         if isinstance(value, cls):
             return value
+        if not isinstance(value, (str, Mapping, Sequence)) and hasattr(value, "archive_id"):
+            return cls.from_entity(value)
         if isinstance(value, Mapping):
             raw_archive = value.get("archive_id", archive_id)
             raw_kind = value.get("kind", kind)

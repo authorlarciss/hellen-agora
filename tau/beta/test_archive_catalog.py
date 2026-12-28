@@ -7,7 +7,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from hellen_axis.psi.contracts.alpha import EntityId
+from hellen_axis.psi.contracts.alpha import (
+    Actor,
+    Entity,
+    EntityId,
+    Kind,
+    Provenance,
+    TextValue,
+)
 from hellen_storage.psi.contracts.delta import StorageResolver
 
 from hellen_agora.beta.public import (
@@ -46,6 +53,7 @@ from hellen_agora.psi.contracts.alpha import (
 )
 from hellen_agora.psi.contracts.beta import ArchiveCatalog as BetaContractCatalog
 from hellen_agora.psi.contracts.beta import ArchiveCatalog as ContractArchiveCatalog
+from hellen_agora.psi.contracts.delta import StorageAdapter
 
 BASE = datetime(2026, 1, 1, 10, 0, tzinfo=UTC)
 
@@ -197,6 +205,7 @@ async def test_catalog_roundtrip_reserved_namespace_and_object_ref() -> None:
     assert entity is not None
     assert entity.kind == ARCHIVE_CARD_KIND
     assert entity.id == EntityId("arc-full")
+    assert entity.archive_id == str(CATALOG_ARCHIVE_ID) == catalog.engine.archive_id
     assert "hellen.archive.title" in entity.facets
     assert "hellen.archive.type_id" in entity.facets
     assert "hellen.archive.status" in entity.facets
@@ -706,3 +715,134 @@ def _direct_adapter(storage: Any) -> Any:
     from hellen_agora.beta.public.archive_catalog import _StorageAdapter
 
     return _StorageAdapter(storage)
+
+
+PROVENANCE = Provenance(actor=Actor.USER, source="test", at=BASE)
+WRITER = CommandContext(
+    actor=ArchiveActor.USER,
+    scopes=frozenset(
+        {
+            ArchiveScope.READ,
+            ArchiveScope.WRITE,
+            ArchiveScope.APPEND,
+            ArchiveScope.DELETE,
+        }
+    ),
+)
+
+
+async def test_catalog_uses_reserved_archive_and_cross_archive_isolation() -> None:
+    catalog = ArchiveCatalog()
+    assert catalog.engine.archive_id == str(CATALOG_ARCHIVE_ID)
+    assert catalog.archive_id == CATALOG_ARCHIVE_ID
+    assert catalog.catalog_archive_id == str(CATALOG_ARCHIVE_ID)
+    assert catalog.object_ref("arc-isolated").archive_id == CATALOG_ARCHIVE_ID
+
+    card = _card("arc-isolated", title="Catalog card")
+    created = await catalog.create(card)
+    assert created == card
+    card_entity = await catalog.engine.get(EntityId("arc-isolated"))
+    assert card_entity is not None
+    assert card_entity.archive_id == str(CATALOG_ARCHIVE_ID)
+    assert card_entity.id == EntityId("arc-isolated")
+
+    # Same EntityId can coexist in a user archive; composite storage keeps
+    # catalog card and user object fully isolated.
+    user_engine = ArchiveEngine(
+        ArchiveTypeRegistry(builtins=[ARCHIVE_CATALOG_MANIFEST]),
+        catalog.storage,
+        archive_id="legacy",
+    )
+    user_entity = Entity(
+        id=EntityId("arc-isolated"),
+        kind=Kind(ARCHIVE_CARD_KIND),
+        provenance=PROVENANCE,
+        facets={"hellen.archive.title": (TextValue(value="User archive object"),)},
+        archive_id="legacy",
+    )
+    assert await user_engine.put(user_entity, WRITER) == []
+    loaded_user = await user_engine.get(EntityId("arc-isolated"))
+    assert loaded_user is not None
+    assert loaded_user.archive_id == "legacy"
+    assert loaded_user.facets["hellen.archive.title"][0] == TextValue(value="User archive object")
+
+    # Catalog update/delete/status/stats only touch the reserved catalog copy.
+    updated = await catalog.update("arc-isolated", title="Catalog renamed")
+    assert updated.title == "Catalog renamed"
+    assert await catalog.get("arc-isolated") == updated
+    assert await user_engine.get(EntityId("arc-isolated")) == loaded_user
+    assert len(await catalog.list()) == 1
+    assert [str(entity.id) for entity in await user_engine.list()] == ["arc-isolated"]
+    assert [str(card.archive_id) for card in await catalog.list()] == ["arc-isolated"]
+
+    # Catalog cards never appear in the legacy/user archive listing, and
+    # user objects never appear in the catalog listing.
+    other_card = _card("arc-other", title="Other")
+    await catalog.create(other_card)
+    assert [str(card.archive_id) for card in await catalog.list(sort_by="archive_id")] == [
+        "arc-isolated",
+        "arc-other",
+    ]
+    assert [str(entity.id) for entity in await user_engine.list()] == ["arc-isolated"]
+
+    deleted = await catalog.delete("arc-isolated")
+    assert deleted.status is ArchiveCardStatus.DELETED
+    assert await catalog.get("arc-isolated") == deleted
+    # Deleting catalog card doesn't delete the same-id object in legacy archive.
+    assert await user_engine.get(EntityId("arc-isolated")) == loaded_user
+    assert [str(card.archive_id) for card in await catalog.list()] == ["arc-other"]
+    assert [str(entity.id) for entity in await user_engine.list()] == ["arc-isolated"]
+
+    # Reserved archive id remains rejected even with cross-archive storage.
+    with pytest.raises(ArchiveCatalogConflictError, match="reserved"):
+        await catalog.create(_card(str(CATALOG_ARCHIVE_ID)))
+    assert await catalog.get(CATALOG_ARCHIVE_ID) is None
+
+
+async def test_catalog_accepts_legacy_scoped_engine_and_rebinds_to_catalog_archive() -> None:
+    raw = StorageResolver().make_memory_storage()
+    legacy_engine = ArchiveEngine(
+        ArchiveTypeRegistry(builtins=[ARCHIVE_CATALOG_MANIFEST]),
+        StorageAdapter(raw),
+        archive_id="legacy",
+    )
+    user_entity = Entity(
+        id=EntityId("same-id"),
+        kind=Kind(ARCHIVE_CARD_KIND),
+        provenance=PROVENANCE,
+        facets={"hellen.archive.title": (TextValue(value="Legacy object"),)},
+        archive_id="legacy",
+    )
+    assert await legacy_engine.put(user_entity, WRITER) == []
+    assert legacy_engine.archive_id == "legacy"
+
+    catalog = ArchiveCatalog(legacy_engine)
+    assert catalog.engine.archive_id == str(CATALOG_ARCHIVE_ID)
+    assert catalog.engine is not legacy_engine
+    card = _card("same-id", title="Catalog card")
+    assert await catalog.create(card) == card
+    loaded_card = await catalog.get("same-id")
+    assert loaded_card == card
+    loaded_user = await legacy_engine.get(EntityId("same-id"))
+    assert loaded_user is not None
+    assert loaded_user.archive_id == "legacy"
+    assert loaded_user.facets["hellen.archive.title"][0] == TextValue(value="Legacy object")
+    catalog_entity = await catalog.engine.get(EntityId("same-id"))
+    assert catalog_entity is not None
+    assert catalog_entity.archive_id == str(CATALOG_ARCHIVE_ID)
+    assert catalog_entity.facets["hellen.archive.title"][0] == TextValue(value="Catalog card")
+
+    # Reopening over the same composite storage keeps both partitions intact.
+    reopened_legacy = ArchiveEngine(
+        ArchiveTypeRegistry(builtins=[ARCHIVE_CATALOG_MANIFEST]),
+        StorageAdapter(raw),
+        archive_id="legacy",
+    )
+    reopened_catalog = build_archive_catalog(storage=raw)
+    assert await reopened_catalog.get("same-id") == card
+    reopened_user = await reopened_legacy.get(EntityId("same-id"))
+    assert reopened_user is not None
+    assert reopened_user.archive_id == "legacy"
+    assert reopened_user.facets["hellen.archive.title"][0] == TextValue(value="Legacy object")
+    assert [str(card.archive_id) for card in await reopened_catalog.list()] == ["same-id"]
+    assert [str(entity.id) for entity in await reopened_legacy.list()] == ["same-id"]

@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import builtins
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, cast
 
 from hellen_alphabet.psi.contracts.alpha import Actor, Capability, Provenance
 from hellen_axis.psi.contracts.alpha import (
+    DEFAULT_ARCHIVE_ID,
     CategoricalValue,
     DateValue,
     DomainError,
@@ -24,6 +26,7 @@ from hellen_axis.psi.contracts.alpha import (
     MeasurableValue,
     Query,
     QueryResult,
+    ReferenceLink,
     StorageSchema,
     TextValue,
 )
@@ -53,6 +56,7 @@ from hellen_agora.psi.contracts.alpha import (
 )
 
 _CATALOG_SOURCE = "hellen.archive.catalog"
+_CATALOG_ARCHIVE_SCOPE = str(CATALOG_ARCHIVE_ID)
 _AXIS_PREFIX = "hellen.archive."
 _DEFAULT_SORT = "updated_at"
 _MISSING = object()
@@ -104,28 +108,70 @@ class ArchiveCatalogNotFoundError(ArchiveCatalogError):
 
 
 class _StorageAdapter:
-    """Minimal ArchiveStorage adapter over hellen-storage IStorageEngine."""
+    """Minimal archive-aware ArchiveStorage adapter over IStorageEngine."""
 
     def __init__(self, storage: IStorageEngine) -> None:
         self._storage = storage
 
-    async def put(self, entity: Entity, *, expected_rev: int | None = None) -> list[DomainError]:
+    async def put(
+        self,
+        entity: Entity,
+        *,
+        expected_rev: int | None = None,
+        archive_id: str | None = None,
+    ) -> list[DomainError]:
+        if archive_id is not None and entity.archive_id != archive_id:
+            entity = replace(entity, archive_id=archive_id)
         return await self._storage.upsert(entity, expected_rev=expected_rev)
 
-    async def get(self, entity_id: EntityId) -> Entity | None:
-        return await self._storage.get(entity_id)
+    async def get(self, entity_id: EntityId, archive_id: str = DEFAULT_ARCHIVE_ID) -> Entity | None:
+        return await self._storage.get(entity_id, archive_id=archive_id)
 
-    async def fetch_many(self, ids: tuple[EntityId, ...]) -> tuple[Entity, ...]:
-        return await self._storage.fetch_many(ids)
+    async def fetch_many(
+        self, ids: Sequence[EntityId], archive_id: str = DEFAULT_ARCHIVE_ID
+    ) -> tuple[Entity, ...]:
+        return await self._storage.fetch_many(ids, archive_id=archive_id)
 
-    async def list(self, include_deleted: bool = False) -> tuple[Entity, ...]:
-        return await self._storage.list_entities(include_deleted=include_deleted)
+    async def delete(self, entity_id: EntityId, archive_id: str = DEFAULT_ARCHIVE_ID) -> bool:
+        return await self._storage.delete(entity_id, archive_id=archive_id)
 
-    async def count(self) -> int:
-        return await self._storage.count()
+    async def exists(self, entity_id: EntityId, archive_id: str = DEFAULT_ARCHIVE_ID) -> bool:
+        return await self._storage.exists(entity_id, archive_id=archive_id)
 
-    async def query(self, query: Query) -> QueryResult:
-        return await self._storage.query(query)
+    async def list(
+        self,
+        include_deleted: bool = False,
+        archive_id: str | None = DEFAULT_ARCHIVE_ID,
+    ) -> tuple[Entity, ...]:
+        return await self._storage.list_entities(
+            include_deleted=include_deleted,
+            archive_id=archive_id,
+        )
+
+    async def count(self, archive_id: str | None = DEFAULT_ARCHIVE_ID) -> int:
+        return await self._storage.count(archive_id=archive_id)
+
+    async def query(self, query: Query, *, archive_id: str | None = None) -> QueryResult:
+        return await self._storage.query(query, archive_id=archive_id)
+
+    async def references_to(
+        self,
+        entity_id: EntityId,
+        axes: Sequence[str] | None = None,
+        *,
+        include_deleted: bool = False,
+        archive_id: str = DEFAULT_ARCHIVE_ID,
+    ) -> tuple[ReferenceLink, ...]:
+        method = getattr(self._storage, "references_to", None)
+        if callable(method):
+            result = await cast(Any, method)(
+                entity_id,
+                axes,
+                include_deleted=include_deleted,
+                archive_id=archive_id,
+            )
+            return cast(tuple[ReferenceLink, ...], result)
+        return ()
 
     async def get_schema(self) -> StorageSchema:
         return await self._storage.get_schema()
@@ -312,6 +358,7 @@ def _entity_from_card(card: ArchiveCard, existing: Entity | None = None) -> Enti
         provenance=provenance,
         capabilities=capabilities,
         facets=_card_facets(card),
+        archive_id=_CATALOG_ARCHIVE_SCOPE,
     )
 
 
@@ -344,18 +391,26 @@ def _ensure_catalog_manifest(
     registry: ArchiveTypeRegistry | None,
     clock: Callable[[], datetime],
 ) -> ArchiveEngine:
+    manifests: dict[str, Any] = {item.canonical_type: item for item in engine.types}
+    if registry is not None:
+        for item in registry.available:
+            manifests[item.canonical_type] = item
     try:
         engine.type(ARCHIVE_CATALOG_TYPE)
-        return engine
+        has_manifest = True
     except UnknownArchiveTypeError:
-        pass
-    manifests: dict[str, Any] = {item.canonical_type: item for item in engine.types}
-    base_items = registry.available if registry is not None else ()
-    for item in base_items:
-        manifests[item.canonical_type] = item
-    manifests.setdefault(ARCHIVE_CATALOG_TYPE, ARCHIVE_CATALOG_MANIFEST)
+        has_manifest = False
+    if not has_manifest:
+        manifests[ARCHIVE_CATALOG_TYPE] = ARCHIVE_CATALOG_MANIFEST
+    if has_manifest and registry is None and engine.archive_id == _CATALOG_ARCHIVE_SCOPE:
+        return engine
     combined = ArchiveTypeRegistry(builtins=tuple(manifests.values()))
-    return ArchiveEngine(combined, engine.storage, clock=clock)
+    return ArchiveEngine(
+        combined,
+        engine.storage,
+        clock=clock,
+        archive_id=_CATALOG_ARCHIVE_SCOPE,
+    )
 
 
 class ArchiveCatalog:
@@ -400,6 +455,7 @@ class ArchiveCatalog:
                 actual_registry,
                 _StorageAdapter(resolved_storage),
                 clock=resolved_clock,
+                archive_id=_CATALOG_ARCHIVE_SCOPE,
             )
         self._clock = resolved_clock
         self._manifests_synced = False
@@ -419,6 +475,10 @@ class ArchiveCatalog:
     @property
     def archive_id(self) -> ArchiveId:
         return CATALOG_ARCHIVE_ID
+
+    @property
+    def catalog_archive_id(self) -> str:
+        return _CATALOG_ARCHIVE_SCOPE
 
     @property
     def object_kind(self) -> Kind:

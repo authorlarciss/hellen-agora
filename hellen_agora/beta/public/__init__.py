@@ -52,6 +52,7 @@ from hellen_agora.psi.contracts.alpha import (
 from hellen_agora.psi.contracts.alpha import ARCHIVE_CATALOG_NAMESPACE as ARCHIVE_CATALOG_NAMESPACE
 from hellen_agora.psi.contracts.alpha import ARCHIVE_CATALOG_TYPE as ARCHIVE_CATALOG_TYPE
 from hellen_agora.psi.contracts.alpha import ARCHIVE_CATALOG_TYPE_ID as ARCHIVE_CATALOG_TYPE_ID
+from hellen_agora.psi.contracts.alpha import ARCHIVE_ID_AXIS_NAME as ARCHIVE_ID_AXIS_NAME
 from hellen_agora.psi.contracts.alpha import ARCHIVE_ID_MAX_LENGTH as ARCHIVE_ID_MAX_LENGTH
 from hellen_agora.psi.contracts.alpha import ARCHIVE_ID_RE as ARCHIVE_ID_RE
 from hellen_agora.psi.contracts.alpha import ARCHIVE_URI_PREFIX as ARCHIVE_URI_PREFIX
@@ -79,13 +80,18 @@ from hellen_agora.psi.contracts.alpha import ArchiveCardStatus as ArchiveCardSta
 from hellen_agora.psi.contracts.alpha import ArchiveId as ArchiveId
 from hellen_agora.psi.contracts.alpha import ArchiveStatus as ArchiveStatus
 from hellen_agora.psi.contracts.alpha import CardStatus as CardStatus
+from hellen_agora.psi.contracts.alpha import EntityKey as EntityKey
 from hellen_agora.psi.contracts.alpha import ObjectRef as ObjectRef
 from hellen_agora.psi.contracts.alpha import archive_card_manifest as archive_card_manifest
 from hellen_agora.psi.contracts.alpha import archive_catalog_manifest as archive_catalog_manifest
 from hellen_agora.psi.contracts.alpha import is_reserved_archive_id as is_reserved_archive_id
 from hellen_agora.psi.contracts.alpha import manifest as manifest
+from hellen_agora.psi.contracts.alpha import validate_archive_id as validate_archive_id
 
 __all__ = [
+    "ARCHIVE_ID_AXIS_NAME",
+    "EntityKey",
+    "validate_archive_id",
     "CATALOG_NAMESPACE",
     "ARCHIVE_CARD_NAMESPACE",
     "ARCHIVE_CATALOG_ARCHIVE_ID",

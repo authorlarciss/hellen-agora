@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import fields, replace
 from datetime import UTC, datetime
 from typing import Protocol
 
 from hellen_axis.psi.contracts.alpha import (
+    DEFAULT_ARCHIVE_ID,
     AxisDefinition,
     DomainError,
     Entity,
@@ -17,11 +18,14 @@ from hellen_axis.psi.contracts.alpha import (
     Kind,
     Query,
     QueryResult,
+    ReferenceLink,
     StorageSchema,
+    validate_archive_id,
 )
 
 from hellen_agora.beta.public.archive_registry import ArchiveTypeRegistry
 from hellen_agora.psi.contracts.alpha import (
+    ArchiveId,
     ArchivePermissionError,
     ArchiveScope,
     ArchiveTypeManifest,
@@ -38,18 +42,43 @@ class ArchiveStorage(Protocol):
     """
 
     async def put(
-        self, entity: Entity, *, expected_rev: int | None = None
+        self,
+        entity: Entity,
+        *,
+        expected_rev: int | None = None,
+        archive_id: str | None = None,
     ) -> list[DomainError]: ...
 
-    async def get(self, entity_id: EntityId) -> Entity | None: ...
+    async def get(
+        self, entity_id: EntityId, archive_id: str = DEFAULT_ARCHIVE_ID
+    ) -> Entity | None: ...
 
-    async def fetch_many(self, ids: tuple[EntityId, ...]) -> tuple[Entity, ...]: ...
+    async def fetch_many(
+        self, ids: Sequence[EntityId], archive_id: str = DEFAULT_ARCHIVE_ID
+    ) -> tuple[Entity, ...]: ...
 
-    async def list(self, include_deleted: bool = False) -> tuple[Entity, ...]: ...
+    async def delete(self, entity_id: EntityId, archive_id: str = DEFAULT_ARCHIVE_ID) -> bool: ...
 
-    async def count(self) -> int: ...
+    async def exists(self, entity_id: EntityId, archive_id: str = DEFAULT_ARCHIVE_ID) -> bool: ...
 
-    async def query(self, query: Query) -> QueryResult: ...
+    async def list(
+        self,
+        include_deleted: bool = False,
+        archive_id: str | None = DEFAULT_ARCHIVE_ID,
+    ) -> tuple[Entity, ...]: ...
+
+    async def count(self, archive_id: str | None = DEFAULT_ARCHIVE_ID) -> int: ...
+
+    async def query(self, query: Query, *, archive_id: str | None = None) -> QueryResult: ...
+
+    async def references_to(
+        self,
+        entity_id: EntityId,
+        axes: Sequence[str] | None = None,
+        *,
+        include_deleted: bool = False,
+        archive_id: str = DEFAULT_ARCHIVE_ID,
+    ) -> tuple[ReferenceLink, ...]: ...
 
     async def get_schema(self) -> StorageSchema: ...
 
@@ -58,6 +87,13 @@ class ArchiveStorage(Protocol):
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+def _archive_scope(value: str | ArchiveId) -> str:
+    try:
+        return str(ArchiveId.parse(value))
+    except ValueError as error:
+        raise ArchiveValidationError(f"invalid archive_id: {error}") from error
 
 
 def _axis_non_value_fields_equal(
@@ -105,11 +141,23 @@ class ArchiveEngine:
         storage: ArchiveStorage,
         *,
         clock: Callable[[], datetime] | None = None,
+        archive_id: str | ArchiveId = DEFAULT_ARCHIVE_ID,
     ) -> None:
         self._registry = registry
         self._storage = storage
         self._clock = clock or _utc_now
+        self._archive_id = _archive_scope(archive_id)
         self._manifests_synced = False
+
+    @property
+    def archive_id(self) -> str:
+        return self._archive_id
+
+    @property
+    def archive_ref(self) -> ArchiveId:
+        return ArchiveId(self._archive_id)
+
+    archive_scope = archive_id
 
     @property
     def registry(self) -> ArchiveTypeRegistry:
@@ -189,7 +237,20 @@ class ArchiveEngine:
         self._manifests_synced = True
         return changed
 
+    def _check_entity_archive(self, entity: Entity) -> Entity:
+        try:
+            actual = validate_archive_id(entity.archive_id)
+        except ValueError as error:
+            raise ArchiveValidationError(f"invalid entity archive_id: {error}") from error
+        if actual != self._archive_id:
+            raise ArchiveValidationError(
+                f"entity {entity.id!r} belongs to archive {actual!r}, "
+                f"engine archive scope is {self._archive_id!r}"
+            )
+        return entity
+
     def _validate_entity(self, entity: Entity) -> ArchiveTypeManifest:
+        self._check_entity_archive(entity)
         manifest = self._manifest_for_kind(entity.kind)
         declared_axes = set(manifest.canonical_axis_ids)
         for axis in entity.facets:
@@ -224,7 +285,7 @@ class ArchiveEngine:
     async def delete(self, entity_id: EntityId, context: CommandContext) -> list[DomainError]:
         _require(context, ArchiveScope.DELETE)
         await self.sync_manifests()
-        existing = await self._storage.get(entity_id)
+        existing = await self._storage.get(entity_id, archive_id=self._archive_id)
         if existing is None:
             return [
                 DomainError(
@@ -238,20 +299,42 @@ class ArchiveEngine:
         return await self._storage.put(tombstone, expected_rev=existing.rev)
 
     async def get(self, entity_id: EntityId) -> Entity | None:
-        return await self._storage.get(entity_id)
+        entity = await self._storage.get(entity_id, archive_id=self._archive_id)
+        if entity is None:
+            return None
+        return self._check_entity_archive(entity)
 
     async def fetch_many(self, ids: tuple[EntityId, ...]) -> tuple[Entity, ...]:
-        return await self._storage.fetch_many(ids)
+        entities = await self._storage.fetch_many(ids, archive_id=self._archive_id)
+        return tuple(self._check_entity_archive(entity) for entity in entities)
 
     async def list(self, include_deleted: bool = False) -> tuple[Entity, ...]:
-        return await self._storage.list(include_deleted=include_deleted)
+        entities = await self._storage.list(
+            include_deleted=include_deleted,
+            archive_id=self._archive_id,
+        )
+        return tuple(self._check_entity_archive(entity) for entity in entities)
 
     async def count(self) -> int:
-        return await self._storage.count()
+        return await self._storage.count(archive_id=self._archive_id)
 
     async def query(self, query: Query) -> QueryResult:
         await self.sync_manifests()
-        return await self._storage.query(query)
+        return await self._storage.query(query, archive_id=self._archive_id)
+
+    async def references_to(
+        self,
+        entity_id: EntityId,
+        axes: Sequence[str] | None = None,
+        *,
+        include_deleted: bool = False,
+    ) -> tuple[ReferenceLink, ...]:
+        return await self._storage.references_to(
+            entity_id,
+            axes,
+            include_deleted=include_deleted,
+            archive_id=self._archive_id,
+        )
 
 
 def _require(context: CommandContext, scope: ArchiveScope) -> None:

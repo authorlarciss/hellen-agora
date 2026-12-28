@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from hellen_axis.psi.contracts.alpha import ARCHIVE_ID_AXIS_NAME as ARCHIVE_ID_AXIS_NAME
+from hellen_axis.psi.contracts.alpha import EntityKey as EntityKey
+from hellen_axis.psi.contracts.alpha import validate_archive_id as validate_archive_id
+
 from hellen_agora.alpha.public.archive import ARCHIVE_TYPE_CONTRACT as ARCHIVE_TYPE_CONTRACT
 from hellen_agora.alpha.public.archive import (
     ARCHIVE_TYPE_CONTRACT_RANGE as ARCHIVE_TYPE_CONTRACT_RANGE,
@@ -86,6 +90,9 @@ from hellen_agora.alpha.public.identity import ObjectRef as ObjectRef
 from hellen_agora.alpha.public.plugins import RejectedPlugin as RejectedPlugin
 
 __all__ = [
+    "ARCHIVE_ID_AXIS_NAME",
+    "EntityKey",
+    "validate_archive_id",
     "CATALOG_NAMESPACE",
     "ARCHIVE_CARD_NAMESPACE",
     "ARCHIVE_CATALOG_ARCHIVE_ID",

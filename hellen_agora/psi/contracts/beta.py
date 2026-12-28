@@ -17,6 +17,7 @@ from hellen_agora.beta.public import (
 from hellen_agora.beta.public import ARCHIVE_CATALOG_NAMESPACE as ARCHIVE_CATALOG_NAMESPACE
 from hellen_agora.beta.public import ARCHIVE_CATALOG_TYPE as ARCHIVE_CATALOG_TYPE
 from hellen_agora.beta.public import ARCHIVE_CATALOG_TYPE_ID as ARCHIVE_CATALOG_TYPE_ID
+from hellen_agora.beta.public import ARCHIVE_ID_AXIS_NAME as ARCHIVE_ID_AXIS_NAME
 from hellen_agora.beta.public import ARCHIVE_ID_MAX_LENGTH as ARCHIVE_ID_MAX_LENGTH
 from hellen_agora.beta.public import ARCHIVE_ID_RE as ARCHIVE_ID_RE
 from hellen_agora.beta.public import ARCHIVE_TYPE_ENTRY_GROUP as ARCHIVE_TYPE_ENTRY_GROUP
@@ -50,6 +51,7 @@ from hellen_agora.beta.public import ArchiveTypeDisabledError as ArchiveTypeDisa
 from hellen_agora.beta.public import ArchiveTypeRegistry as ArchiveTypeRegistry
 from hellen_agora.beta.public import ArchiveTypeRegistryState as ArchiveTypeRegistryState
 from hellen_agora.beta.public import CardStatus as CardStatus
+from hellen_agora.beta.public import EntityKey as EntityKey
 from hellen_agora.beta.public import EntryPointLike as EntryPointLike
 from hellen_agora.beta.public import ObjectRef as ObjectRef
 from hellen_agora.beta.public import UnknownArchiveTypeError as UnknownArchiveTypeError
@@ -58,8 +60,12 @@ from hellen_agora.beta.public import archive_catalog_manifest as archive_catalog
 from hellen_agora.beta.public import discover_archive_types as discover_archive_types
 from hellen_agora.beta.public import is_reserved_archive_id as is_reserved_archive_id
 from hellen_agora.beta.public import manifest as manifest
+from hellen_agora.beta.public import validate_archive_id as validate_archive_id
 
 __all__ = [
+    "ARCHIVE_ID_AXIS_NAME",
+    "EntityKey",
+    "validate_archive_id",
     "CATALOG_NAMESPACE",
     "ARCHIVE_CARD_NAMESPACE",
     "ARCHIVE_CATALOG_ARCHIVE_ID",
