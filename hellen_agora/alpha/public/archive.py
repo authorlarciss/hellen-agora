@@ -12,6 +12,14 @@ from enum import StrEnum
 
 from hellen_axis.psi.contracts.alpha import AxisDefinition, Kind, KindPolicy
 
+from hellen_agora.alpha.public.identity import (
+    ArchiveCard,
+    ArchiveCardStatus,
+    ArchiveId,
+    ArchiveStatus,
+    ObjectRef,
+)
+
 #: Ecosystem namespace: `hellen` — first-party, `acme`/`com.acme` — third-party.
 NAMESPACE_RE = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*")
 
@@ -204,4 +212,9 @@ __all__ = [
     "ArchiveTypeManifest",
     "ArchiveValidationError",
     "CommandContext",
+    "ObjectRef",
+    "ArchiveStatus",
+    "ArchiveId",
+    "ArchiveCardStatus",
+    "ArchiveCard",
 ]

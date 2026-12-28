@@ -1,16 +1,56 @@
 """Контракт beta для внешнего использования."""
 
+from hellen_agora.beta.public import ARCHIVE_ID_MAX_LENGTH as ARCHIVE_ID_MAX_LENGTH
+from hellen_agora.beta.public import ARCHIVE_ID_RE as ARCHIVE_ID_RE
 from hellen_agora.beta.public import ARCHIVE_TYPE_ENTRY_GROUP as ARCHIVE_TYPE_ENTRY_GROUP
+from hellen_agora.beta.public import ARCHIVE_URI_PREFIX as ARCHIVE_URI_PREFIX
+from hellen_agora.beta.public import CARD_DERIVED_FIELDS as CARD_DERIVED_FIELDS
+from hellen_agora.beta.public import CARD_IMMUTABLE_FIELDS as CARD_IMMUTABLE_FIELDS
+from hellen_agora.beta.public import CARD_MUTABLE_FIELDS as CARD_MUTABLE_FIELDS
+from hellen_agora.beta.public import DEFAULT_ARCHIVE_ID as DEFAULT_ARCHIVE_ID
+from hellen_agora.beta.public import DEFAULT_LEGACY_ARCHIVE_ID as DEFAULT_LEGACY_ARCHIVE_ID
+from hellen_agora.beta.public import DEFAULT_LEGACY_OBJECT_KIND as DEFAULT_LEGACY_OBJECT_KIND
+from hellen_agora.beta.public import LEGACY_ARCHIVE_ID as LEGACY_ARCHIVE_ID
+from hellen_agora.beta.public import LEGACY_ENTITY_URI_PREFIX as LEGACY_ENTITY_URI_PREFIX
+from hellen_agora.beta.public import LEGACY_OBJECT_KIND as LEGACY_OBJECT_KIND
+from hellen_agora.beta.public import OBJECT_ID_MAX_LENGTH as OBJECT_ID_MAX_LENGTH
+from hellen_agora.beta.public import TYPE_ID_RE as TYPE_ID_RE
+from hellen_agora.beta.public import ArchiveCard as ArchiveCard
+from hellen_agora.beta.public import ArchiveCardStatus as ArchiveCardStatus
 from hellen_agora.beta.public import ArchiveEngine as ArchiveEngine
+from hellen_agora.beta.public import ArchiveId as ArchiveId
+from hellen_agora.beta.public import ArchiveStatus as ArchiveStatus
 from hellen_agora.beta.public import ArchiveStorage as ArchiveStorage
 from hellen_agora.beta.public import ArchiveTypeDisabledError as ArchiveTypeDisabledError
 from hellen_agora.beta.public import ArchiveTypeRegistry as ArchiveTypeRegistry
 from hellen_agora.beta.public import ArchiveTypeRegistryState as ArchiveTypeRegistryState
+from hellen_agora.beta.public import CardStatus as CardStatus
 from hellen_agora.beta.public import EntryPointLike as EntryPointLike
+from hellen_agora.beta.public import ObjectRef as ObjectRef
 from hellen_agora.beta.public import UnknownArchiveTypeError as UnknownArchiveTypeError
 from hellen_agora.beta.public import discover_archive_types as discover_archive_types
 
 __all__ = [
+    "ARCHIVE_ID_MAX_LENGTH",
+    "ARCHIVE_ID_RE",
+    "ARCHIVE_URI_PREFIX",
+    "CARD_DERIVED_FIELDS",
+    "CARD_IMMUTABLE_FIELDS",
+    "CARD_MUTABLE_FIELDS",
+    "DEFAULT_ARCHIVE_ID",
+    "DEFAULT_LEGACY_ARCHIVE_ID",
+    "DEFAULT_LEGACY_OBJECT_KIND",
+    "LEGACY_ARCHIVE_ID",
+    "LEGACY_ENTITY_URI_PREFIX",
+    "LEGACY_OBJECT_KIND",
+    "OBJECT_ID_MAX_LENGTH",
+    "TYPE_ID_RE",
+    "ArchiveCard",
+    "ArchiveCardStatus",
+    "ArchiveId",
+    "ArchiveStatus",
+    "CardStatus",
+    "ObjectRef",
     "ARCHIVE_TYPE_ENTRY_GROUP",
     "ArchiveTypeDisabledError",
     "ArchiveEngine",
