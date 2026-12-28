@@ -10,6 +10,7 @@ from hellen_agora.beta.public.archive_catalog import ArchiveCatalogError as Arch
 from hellen_agora.beta.public.archive_catalog import (
     ArchiveCatalogNotFoundError as ArchiveCatalogNotFoundError,
 )
+from hellen_agora.beta.public.archive_engine import RESTORE_SCOPE as RESTORE_SCOPE
 from hellen_agora.beta.public.archive_engine import ArchiveEngine as ArchiveEngine
 from hellen_agora.beta.public.archive_engine import ArchiveStorage as ArchiveStorage
 from hellen_agora.beta.public.archive_registry import (
@@ -89,6 +90,7 @@ from hellen_agora.psi.contracts.alpha import manifest as manifest
 from hellen_agora.psi.contracts.alpha import validate_archive_id as validate_archive_id
 
 __all__ = [
+    "RESTORE_SCOPE",
     "ARCHIVE_ID_AXIS_NAME",
     "EntityKey",
     "validate_archive_id",

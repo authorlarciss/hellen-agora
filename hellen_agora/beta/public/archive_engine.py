@@ -173,6 +173,9 @@ MAX_CASCADE_DEPTH = CASCADE_MAX_DEPTH
 DEFAULT_CASCADE_MAX_NODES = CASCADE_MAX_NODES
 DEFAULT_CASCADE_MAX_DEPTH = CASCADE_MAX_DEPTH
 
+#: Scope required by ArchiveEngine.restore (restore is an un-delete write).
+RESTORE_SCOPE = ArchiveScope.WRITE
+
 
 @dataclass(slots=True)
 class _DeletePlan:
@@ -397,6 +400,133 @@ class ArchiveEngine:
             return errors
         assert plan is not None
         return await self._execute_delete_plan(plan)
+
+    async def restore(
+        self,
+        entity_id: EntityId,
+        context: CommandContext,
+        expected_rev: int | None = None,
+    ) -> Entity | list[DomainError]:
+        """Restore a tombstone in the engine archive.
+
+        Contract: requires ``ArchiveScope.WRITE`` (``RESTORE_SCOPE``); a
+        permission failure raises ``ArchivePermissionError``. On success
+        returns the updated live ``Entity`` with the same archive_id, kind,
+        facets/references and provenance (storage bumps ``rev`` via CAS).
+        Invalid state returns a non-empty ``list[DomainError]`` and changes
+        nothing: missing entity (CONFLICT), already visible/active (CONFLICT),
+        foreign archive/kind/entity validation failure (CONFLICT), rev CAS
+        conflict (CONFLICT), or storage domain errors (e.g. IMMUTABLE_OBJECT,
+        APPEND_ONLY_OBJECT, DANGLING_REFERENCE). Cross-archive restore,
+        parent/cascade restore are not implemented.
+        """
+        _require(context, RESTORE_SCOPE)
+        await self.sync_manifests()
+        entities = await self._storage.list(
+            include_deleted=True,
+            archive_id=self._archive_id,
+        )
+        matching = [entity for entity in entities if entity.id == entity_id]
+        if not matching:
+            return [
+                DomainError(
+                    code=ErrorCode.CONFLICT,
+                    detail="entity does not exist",
+                    entity_id=entity_id,
+                )
+            ]
+        # Composite storage has one entity per (archive_id, id); validate scope
+        # even if a foreign storage adapter returned an unscoped list.
+        checked: list[Entity] = []
+        for entity in matching:
+            try:
+                checked.append(self._check_entity_archive(entity))
+            except ArchiveValidationError as error:
+                return [
+                    DomainError(
+                        code=ErrorCode.CONFLICT,
+                        detail=f"foreign archive entity cannot be restored: {error}",
+                        entity_id=entity_id,
+                    )
+                ]
+        live = [entity for entity in checked if entity.deleted_at is None]
+        if live:
+            return [
+                DomainError(
+                    code=ErrorCode.CONFLICT,
+                    detail="entity is already active and visible; not a tombstone",
+                    entity_id=entity_id,
+                )
+            ]
+        tombstone = checked[0]
+        if len(checked) > 1:
+            return [
+                DomainError(
+                    code=ErrorCode.CONFLICT,
+                    detail="multiple archive entries match entity id",
+                    entity_id=entity_id,
+                )
+            ]
+        try:
+            self._validate_entity(tombstone)
+        except ArchiveValidationError as error:
+            return [
+                DomainError(
+                    code=ErrorCode.CONFLICT,
+                    detail=f"tombstone cannot be restored: {error}",
+                    entity_id=entity_id,
+                )
+            ]
+        if expected_rev is not None:
+            if (
+                isinstance(expected_rev, bool)
+                or not isinstance(expected_rev, int)
+                or expected_rev < 0
+            ):
+                return [
+                    DomainError(
+                        code=ErrorCode.CONFLICT,
+                        detail="expected_rev must be a non-negative integer",
+                        entity_id=entity_id,
+                    )
+                ]
+            if tombstone.rev != expected_rev:
+                return [
+                    DomainError(
+                        code=ErrorCode.CONFLICT,
+                        detail=(
+                            f"rev conflict for entity {str(entity_id)!r}: "
+                            f"expected {expected_rev}, current {tombstone.rev}"
+                        ),
+                        entity_id=entity_id,
+                    )
+                ]
+        restored = replace(tombstone, deleted_at=None)
+        errors = await self._storage.put(
+            restored,
+            expected_rev=expected_rev if expected_rev is not None else tombstone.rev,
+        )
+        if errors:
+            return errors
+        stored = await self._storage.get(entity_id, archive_id=self._archive_id)
+        if stored is None:
+            return [
+                DomainError(
+                    code=ErrorCode.CONFLICT,
+                    detail="restored entity disappeared after write",
+                    entity_id=entity_id,
+                )
+            ]
+        try:
+            return self._check_entity_archive(stored)
+        except ArchiveValidationError as error:
+            return [
+                DomainError(
+                    code=ErrorCode.CONFLICT,
+                    detail=f"restored entity has foreign archive: {error}",
+                    entity_id=entity_id,
+                )
+            ]
 
     async def _incoming_links(
         self,
@@ -679,6 +809,7 @@ __all__ = [
     "DEFAULT_CASCADE_MAX_NODES",
     "MAX_CASCADE_DEPTH",
     "MAX_CASCADE_NODES",
+    "RESTORE_SCOPE",
     "ArchiveEngine",
     "ArchiveStorage",
 ]

@@ -35,6 +35,7 @@ from hellen_agora.beta.public import LEGACY_ENTITY_URI_PREFIX as LEGACY_ENTITY_U
 from hellen_agora.beta.public import LEGACY_OBJECT_KIND as LEGACY_OBJECT_KIND
 from hellen_agora.beta.public import OBJECT_ID_MAX_LENGTH as OBJECT_ID_MAX_LENGTH
 from hellen_agora.beta.public import RESERVED_CATALOG_ARCHIVE_ID as RESERVED_CATALOG_ARCHIVE_ID
+from hellen_agora.beta.public import RESTORE_SCOPE as RESTORE_SCOPE
 from hellen_agora.beta.public import SYSTEM_CATALOG_ARCHIVE_ID as SYSTEM_CATALOG_ARCHIVE_ID
 from hellen_agora.beta.public import TYPE_ID_RE as TYPE_ID_RE
 from hellen_agora.beta.public import ArchiveCard as ArchiveCard
@@ -63,6 +64,7 @@ from hellen_agora.beta.public import manifest as manifest
 from hellen_agora.beta.public import validate_archive_id as validate_archive_id
 
 __all__ = [
+    "RESTORE_SCOPE",
     "ARCHIVE_ID_AXIS_NAME",
     "EntityKey",
     "validate_archive_id",
