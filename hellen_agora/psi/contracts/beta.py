@@ -1,5 +1,7 @@
 """Контракт beta для внешнего использования."""
 
+from hellen_agora.beta.public import ARCHIVE_BUNDLE_FORMAT as ARCHIVE_BUNDLE_FORMAT
+from hellen_agora.beta.public import ARCHIVE_BUNDLE_VERSION as ARCHIVE_BUNDLE_VERSION
 from hellen_agora.beta.public import ARCHIVE_CARD_AXES as ARCHIVE_CARD_AXES
 from hellen_agora.beta.public import ARCHIVE_CARD_KIND as ARCHIVE_CARD_KIND
 from hellen_agora.beta.public import ARCHIVE_CARD_KIND_ID as ARCHIVE_CARD_KIND_ID
@@ -22,6 +24,8 @@ from hellen_agora.beta.public import ARCHIVE_ID_MAX_LENGTH as ARCHIVE_ID_MAX_LEN
 from hellen_agora.beta.public import ARCHIVE_ID_RE as ARCHIVE_ID_RE
 from hellen_agora.beta.public import ARCHIVE_TYPE_ENTRY_GROUP as ARCHIVE_TYPE_ENTRY_GROUP
 from hellen_agora.beta.public import ARCHIVE_URI_PREFIX as ARCHIVE_URI_PREFIX
+from hellen_agora.beta.public import BUNDLE_FORMAT as BUNDLE_FORMAT
+from hellen_agora.beta.public import BUNDLE_VERSION as BUNDLE_VERSION
 from hellen_agora.beta.public import CARD_DERIVED_FIELDS as CARD_DERIVED_FIELDS
 from hellen_agora.beta.public import CARD_IMMUTABLE_FIELDS as CARD_IMMUTABLE_FIELDS
 from hellen_agora.beta.public import CARD_MUTABLE_FIELDS as CARD_MUTABLE_FIELDS
@@ -49,6 +53,13 @@ from hellen_agora.beta.public import RESERVED_CATALOG_ARCHIVE_ID as RESERVED_CAT
 from hellen_agora.beta.public import RESTORE_SCOPE as RESTORE_SCOPE
 from hellen_agora.beta.public import SYSTEM_CATALOG_ARCHIVE_ID as SYSTEM_CATALOG_ARCHIVE_ID
 from hellen_agora.beta.public import TYPE_ID_RE as TYPE_ID_RE
+from hellen_agora.beta.public import ArchiveBundle as ArchiveBundle
+from hellen_agora.beta.public import ArchiveBundleError as ArchiveBundleError
+from hellen_agora.beta.public import ArchiveBundleExporter as ArchiveBundleExporter
+from hellen_agora.beta.public import ArchiveBundleExportError as ArchiveBundleExportError
+from hellen_agora.beta.public import ArchiveBundleImporter as ArchiveBundleImporter
+from hellen_agora.beta.public import ArchiveBundleImportError as ArchiveBundleImportError
+from hellen_agora.beta.public import ArchiveBundleImportResult as ArchiveBundleImportResult
 from hellen_agora.beta.public import ArchiveCard as ArchiveCard
 from hellen_agora.beta.public import ArchiveCardStatus as ArchiveCardStatus
 from hellen_agora.beta.public import ArchiveCatalog as ArchiveCatalog
@@ -56,7 +67,9 @@ from hellen_agora.beta.public import ArchiveCatalogConflictError as ArchiveCatal
 from hellen_agora.beta.public import ArchiveCatalogError as ArchiveCatalogError
 from hellen_agora.beta.public import ArchiveCatalogNotFoundError as ArchiveCatalogNotFoundError
 from hellen_agora.beta.public import ArchiveEngine as ArchiveEngine
+from hellen_agora.beta.public import ArchiveExporter as ArchiveExporter
 from hellen_agora.beta.public import ArchiveId as ArchiveId
+from hellen_agora.beta.public import ArchiveImporter as ArchiveImporter
 from hellen_agora.beta.public import ArchiveStatus as ArchiveStatus
 from hellen_agora.beta.public import ArchiveStorage as ArchiveStorage
 from hellen_agora.beta.public import ArchiveTypeDisabledError as ArchiveTypeDisabledError
@@ -70,11 +83,36 @@ from hellen_agora.beta.public import UnknownArchiveTypeError as UnknownArchiveTy
 from hellen_agora.beta.public import archive_card_manifest as archive_card_manifest
 from hellen_agora.beta.public import archive_catalog_manifest as archive_catalog_manifest
 from hellen_agora.beta.public import discover_archive_types as discover_archive_types
+from hellen_agora.beta.public import export_archive as export_archive
+from hellen_agora.beta.public import export_archive_bundle as export_archive_bundle
+from hellen_agora.beta.public import export_archive_bundle_json as export_archive_bundle_json
+from hellen_agora.beta.public import export_archive_json as export_archive_json
+from hellen_agora.beta.public import import_archive as import_archive
+from hellen_agora.beta.public import import_archive_bundle as import_archive_bundle
 from hellen_agora.beta.public import is_reserved_archive_id as is_reserved_archive_id
 from hellen_agora.beta.public import manifest as manifest
 from hellen_agora.beta.public import validate_archive_id as validate_archive_id
 
 __all__ = [
+    "ARCHIVE_BUNDLE_FORMAT",
+    "ARCHIVE_BUNDLE_VERSION",
+    "BUNDLE_FORMAT",
+    "BUNDLE_VERSION",
+    "ArchiveBundle",
+    "ArchiveBundleError",
+    "ArchiveBundleExportError",
+    "ArchiveBundleExporter",
+    "ArchiveBundleImportError",
+    "ArchiveBundleImportResult",
+    "ArchiveBundleImporter",
+    "ArchiveExporter",
+    "ArchiveImporter",
+    "export_archive",
+    "export_archive_bundle",
+    "export_archive_bundle_json",
+    "export_archive_json",
+    "import_archive",
+    "import_archive_bundle",
     "PARENT_CYCLE_ERROR_CODE",
     "PARENT_CYCLE_CODE",
     "PARENT_MAX_NODES",
