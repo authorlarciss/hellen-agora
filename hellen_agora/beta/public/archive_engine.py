@@ -25,6 +25,7 @@ from hellen_axis.psi.contracts.alpha import (
     OnDelete,
     Query,
     QueryResult,
+    RefArchiveScope,
     ReferenceLink,
     ReferenceValue,
     StorageSchema,
@@ -174,6 +175,24 @@ def _axis_additive_evolution(
     if not _axis_non_value_fields_equal(existing, candidate):
         return False
     return set(existing.values).issubset(set(candidate.values))
+
+
+def _core_axis_additive_evolution(
+    existing: AxisDefinition,
+    candidate: AxisDefinition,
+) -> bool:
+    """Only the legacy core.parent SAME -> ANY scope widening is additive."""
+    if existing == candidate:
+        return False
+    for item in fields(AxisDefinition):
+        if item.name in {"ref_archive_scope", "description"}:
+            continue
+        if getattr(existing, item.name) != getattr(candidate, item.name):
+            return False
+    return (
+        existing.ref_archive_scope is RefArchiveScope.SAME
+        and candidate.ref_archive_scope is RefArchiveScope.ANY
+    )
 
 
 #: Default cascade safety limits (nodes include the initial delete target).
@@ -370,9 +389,13 @@ class ArchiveEngine:
                 axes_by_name[core_axis.name] = core_axis
                 changed.append(core_axis.name)
             elif existing_core != core_axis:
-                raise ArchiveValidationError(
-                    f"core axis {core_axis.name!r} conflicts with existing storage schema"
-                )
+                if _core_axis_additive_evolution(existing_core, core_axis):
+                    axes_by_name[core_axis.name] = core_axis
+                    changed.append(core_axis.name)
+                else:
+                    raise ArchiveValidationError(
+                        f"core axis {core_axis.name!r} conflicts with existing storage schema"
+                    )
 
         for manifest in self._registry.available:
             for axis in manifest.canonical_axes:
@@ -474,56 +497,69 @@ class ArchiveEngine:
             return parent_errors
         return await self._storage.put(entity, expected_rev=0)
 
-    def _parent_ids(self, entity: Entity) -> tuple[EntityId, ...]:
+    def _parent_keys(self, entity: Entity) -> tuple[tuple[str, EntityId], ...]:
         values = entity.facets.get(CORE_PARENT_AXIS_NAME, ())
-        parents: list[EntityId] = []
+        parents: list[tuple[str, EntityId]] = []
         for value in values:
             if not isinstance(value, ReferenceValue):
                 continue
-            if value.archive_id is not None and value.archive_id != entity.archive_id:
-                # Foreign-archive parent: storage validation rejects SAME scope.
-                continue
-            parents.append(value.target)
-        return tuple(sorted(set(parents), key=str))
+            parent_archive = value.archive_id if value.archive_id is not None else entity.archive_id
+            parents.append((parent_archive, value.target))
+        return tuple(sorted(set(parents), key=lambda item: (item[0], str(item[1]))))
+
+    @staticmethod
+    def _format_parent_key(key: tuple[str, EntityId]) -> str:
+        return f"{key[0]}/{key[1]}"
 
     async def _validate_parent_dag(self, entity: Entity) -> list[DomainError]:
-        root_parents = self._parent_ids(entity)
+        root_parents = self._parent_keys(entity)
         if not root_parents:
             return []
-        if entity.id in root_parents:
+        self_key = (self._archive_id, entity.id)
+        if self_key in root_parents:
+            formatted = self._format_parent_key(self_key)
             return [
                 DomainError(
                     code=PARENT_CYCLE_ERROR_CODE,
-                    detail=(f"self-parent is forbidden: {str(entity.id)!r} -> {str(entity.id)!r}"),
+                    detail=(f"self-parent is forbidden: {formatted} -> {formatted}"),
                     axis=CORE_PARENT_AXIS_NAME,
                     entity_id=entity.id,
                 )
             ]
-        entities = await self._storage.list(
-            include_deleted=True,
-            archive_id=self._archive_id,
-        )
-        by_id = {item.id: item for item in entities if item.archive_id == self._archive_id}
-        visited: set[EntityId] = set()
-        stack: list[tuple[EntityId, int, tuple[EntityId, ...]]] = [
-            (parent_id, 1, (entity.id, parent_id)) for parent_id in reversed(root_parents)
+        archive_cache: dict[str, dict[EntityId, Entity]] = {}
+
+        async def entities_for(archive_id: str) -> dict[EntityId, Entity]:
+            cached = archive_cache.get(archive_id)
+            if cached is None:
+                listed = await self._storage.list(
+                    include_deleted=True,
+                    archive_id=archive_id,
+                )
+                cached = {item.id: item for item in listed if item.archive_id == archive_id}
+                archive_cache[archive_id] = cached
+            return cached
+
+        visited: set[tuple[str, EntityId]] = set()
+        stack: list[tuple[tuple[str, EntityId], int, tuple[tuple[str, EntityId], ...]]] = [
+            (parent_key, 1, (self_key, parent_key)) for parent_key in reversed(root_parents)
         ]
         max_nodes = self.parent_max_nodes
         max_depth = self.parent_max_depth
         while stack:
-            node_id, depth, path = stack.pop()
-            if node_id == entity.id:
+            node_key, depth, path = stack.pop()
+            if node_key == self_key:
                 return [
                     DomainError(
                         code=PARENT_CYCLE_ERROR_CODE,
                         detail=(
-                            "parent cycle is forbidden: " + " -> ".join(str(item) for item in path)
+                            "parent cycle is forbidden: "
+                            + " -> ".join(self._format_parent_key(item) for item in path)
                         ),
                         axis=CORE_PARENT_AXIS_NAME,
                         entity_id=entity.id,
                     )
                 ]
-            if node_id in visited:
+            if node_key in visited:
                 continue
             if depth > max_depth:
                 return [
@@ -543,26 +579,29 @@ class ArchiveEngine:
                         entity_id=entity.id,
                     )
                 ]
-            visited.add(node_id)
-            parent_entity = by_id.get(node_id)
+            visited.add(node_key)
+            node_archive, node_id = node_key
+            parent_entity = (await entities_for(node_archive)).get(node_id)
             if parent_entity is None:
                 # Missing parent is reported by storage validation.
                 continue
-            for parent_id in reversed(self._parent_ids(parent_entity)):
-                if parent_id == entity.id:
+            for parent_key in reversed(self._parent_keys(parent_entity)):
+                if parent_key == self_key:
                     return [
                         DomainError(
                             code=PARENT_CYCLE_ERROR_CODE,
                             detail=(
                                 "parent cycle is forbidden: "
-                                + " -> ".join(str(item) for item in (*path, parent_id))
+                                + " -> ".join(
+                                    self._format_parent_key(item) for item in (*path, parent_key)
+                                )
                             ),
                             axis=CORE_PARENT_AXIS_NAME,
                             entity_id=entity.id,
                         )
                     ]
-                if parent_id not in visited:
-                    stack.append((parent_id, depth + 1, (*path, parent_id)))
+                if parent_key not in visited:
+                    stack.append((parent_key, depth + 1, (*path, parent_key)))
         return []
 
     async def delete(self, entity_id: EntityId, context: CommandContext) -> list[DomainError]:

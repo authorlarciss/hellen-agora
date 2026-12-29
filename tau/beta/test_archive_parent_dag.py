@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -20,6 +21,7 @@ from hellen_axis.psi.contracts.alpha import (
     MutationMode,
     OnDelete,
     Provenance,
+    RefArchiveScope,
     ReferenceValue,
     StorageSchema,
     TextValue,
@@ -178,6 +180,7 @@ def test_core_parent_exports_and_axis_definition() -> None:
     assert CORE_PARENT_AXIS.target is None
     assert CORE_PARENT_AXIS.on_delete is OnDelete.RESTRICT
     assert CORE_PARENT_AXIS.required is False
+    assert CORE_PARENT_AXIS.ref_archive_scope is RefArchiveScope.ANY
     assert PARENT_CYCLE_ERROR_CODE is ErrorCode.CONFLICT
     assert PARENT_CYCLE_CODE is PARENT_CYCLE_ERROR_CODE
     assert PARENT_MAX_NODES == MAX_PARENT_NODES == 256
@@ -330,11 +333,15 @@ async def test_parent_missing_wrong_type_and_cross_archive_validation() -> None:
         parents=("parent",),
         parents_archives=("arc-a",),
     )
-    errors = await child_engine.put(cross, WRITER)
-    assert _codes(errors) == [ErrorCode.REFERENCE_SCOPE_VIOLATION.value]
-    assert await _get(child_engine, "child") is None
+    # core.parent is ANY: explicit cross-archive parent is allowed.
+    assert await child_engine.put(cross, WRITER) == []
+    loaded_cross = await _get(child_engine, "child")
+    assert loaded_cross is not None
+    assert loaded_cross.facets["core.parent"] == (
+        ReferenceValue(target=EntityId("parent"), archive_id="arc-a"),
+    )
 
-    # Same-archive shorthand cannot reach parent in another archive.
+    # Same-archive shorthand still cannot reach parent in another archive.
     shorthand = _entity("shorthand", archive_id="arc-b", parents=("parent",))
     errors = await child_engine.put(shorthand, WRITER)
     assert _codes(errors) == [ErrorCode.DANGLING_REFERENCE.value]
@@ -479,3 +486,210 @@ async def test_core_parent_is_allowed_outside_type_namespace_without_manifest_ax
     )
     with pytest.raises(ArchiveValidationError):
         await engine.put(bad, WRITER)
+
+
+async def test_core_parent_legacy_same_schema_evolves_additively_to_any() -> None:
+    old_core = replace(CORE_PARENT_AXIS, ref_archive_scope=RefArchiveScope.SAME)
+    old_policy = KindPolicy(
+        kind=Kind("hellen.test.item"),
+        mutation=MutationMode.MUTABLE,
+        delete=DeleteMode.TOMBSTONE,
+    )
+    old_schema = StorageSchema(
+        version=4,
+        axes=(old_core, AxisDefinition(name="hellen.test.title", kind=AxisKind.TEXT)),
+        kind_policies=(old_policy,),
+    )
+    raw = StorageResolver().make_memory_storage(old_schema)
+    storage = StorageAdapter(raw)
+    root = _entity("root")
+    child = _entity("child", parents=("root",))
+    assert await storage.put(root) == []
+    assert await storage.put(child) == []
+    engine = ArchiveEngine(
+        ArchiveTypeRegistry([], builtins=[_manifest()]),
+        storage,
+        clock=lambda: NOW,
+    )
+    changed = await engine.sync_manifests()
+    assert changed == ["core.parent"]
+    schema = await storage.get_schema()
+    assert schema.version == 5
+    assert schema.axis("core.parent") == CORE_PARENT_AXIS
+    assert schema.axis("core.parent").ref_archive_scope is RefArchiveScope.ANY  # type: ignore[union-attr]
+    # Existing same-archive data remains valid/readable under widened ANY axis.
+    loaded = await _get(engine, "child")
+    assert loaded is not None
+    assert loaded.facets["core.parent"] == (ReferenceValue(target=EntityId("root")),)
+    assert await engine.sync_manifests(force=True) == []
+
+    # Any other difference (not SAME -> ANY scope) is a conflict, fail-closed.
+    for bad_core in (
+        replace(CORE_PARENT_AXIS, ref_archive_scope=RefArchiveScope.SAME, target=ITEM_KIND),
+        replace(CORE_PARENT_AXIS, ref_archive_scope=RefArchiveScope.SAME, multi=False),
+        replace(
+            CORE_PARENT_AXIS,
+            ref_archive_scope=RefArchiveScope.SAME,
+            on_delete=OnDelete.CASCADE,
+        ),
+        replace(CORE_PARENT_AXIS, ref_archive_scope=RefArchiveScope.SAME, required=True),
+    ):
+        bad_schema = StorageSchema(version=2, axes=(bad_core,))
+        bad_engine = _engine(
+            storage=StorageAdapter(StorageResolver().make_memory_storage(bad_schema))
+        )
+        with pytest.raises(ArchiveValidationError, match="conflicts with existing storage schema"):
+            await bad_engine.sync_manifests()
+        assert (await bad_engine.storage.get_schema()) == bad_schema
+
+
+async def test_cross_archive_cycle_rejected_and_same_raw_id_not_self() -> None:
+    storage = StorageAdapter(StorageResolver().make_memory_storage())
+    engine_a = _engine(storage=storage, archive_id="arc-a")
+    engine_b = _engine(storage=storage, archive_id="arc-b")
+    parent_b = _entity("parent", archive_id="arc-b", title="Parent B")
+    await _put(engine_b, parent_b)
+    child_a = _entity(
+        "child",
+        archive_id="arc-a",
+        parents=("parent",),
+        parents_archives=("arc-b",),
+        title="Child A",
+    )
+    await _put(engine_a, child_a)
+
+    # Adding a back-edge parent -> child across archives closes a cycle.
+    cycle_parent = _entity(
+        "parent",
+        archive_id="arc-b",
+        parents=("child",),
+        parents_archives=("arc-a",),
+        title="Parent B",
+    )
+    before_parent = await _get(engine_b, "parent")
+    before_child = await _get(engine_a, "child")
+    errors = await engine_b.put(cycle_parent, WRITER)
+    assert _codes(errors) == [PARENT_CYCLE_ERROR_CODE.value]
+    assert errors[0].axis == "core.parent"
+    assert errors[0].entity_id == EntityId("parent")
+    assert "arc-a/child" in errors[0].detail
+    assert "arc-b/parent" in errors[0].detail
+    assert await _get(engine_b, "parent") == before_parent
+    assert await _get(engine_a, "child") == before_child
+
+    # Same raw id in a different archive is not a self-parent.
+    engine_c = _engine(storage=storage, archive_id="arc-c")
+    root_c = _entity("same", archive_id="arc-c", title="Root C")
+    await _put(engine_c, root_c)
+    child_a_same = _entity(
+        "same",
+        archive_id="arc-a",
+        parents=("same",),
+        parents_archives=("arc-c",),
+        title="Same raw id A",
+    )
+    await _put(engine_a, child_a_same)
+    loaded = await _get(engine_a, "same")
+    assert loaded is not None
+    assert loaded.archive_id == "arc-a"
+    assert loaded.facets["core.parent"] == (
+        ReferenceValue(target=EntityId("same"), archive_id="arc-c"),
+    )
+
+
+async def test_cross_archive_parent_chain_and_limits() -> None:
+    storage = StorageAdapter(StorageResolver().make_memory_storage())
+    engine_c = _engine(storage=storage, archive_id="arc-c")
+    engine_b = _engine(storage=storage, archive_id="arc-b")
+    engine_a = _engine(storage=storage, archive_id="arc-a")
+    root = _entity("root", archive_id="arc-c", title="Root")
+    n1 = _entity(
+        "n1",
+        archive_id="arc-b",
+        parents=("root",),
+        parents_archives=("arc-c",),
+        title="N1",
+    )
+    n2 = _entity(
+        "n2",
+        archive_id="arc-a",
+        parents=("n1",),
+        parents_archives=("arc-b",),
+        title="N2",
+    )
+    await _put(engine_c, root)
+    await _put(engine_b, n1)
+    # Valid cross-archive chain root(c) <- n1(b) <- n2(a).
+    await _put(engine_a, n2)
+    assert await _get(engine_a, "n2") is not None
+
+    limited_depth = _engine(
+        storage=storage,
+        archive_id="arc-a",
+        parent_max_depth=1,
+    )
+    n2_depth = _entity(
+        "n2-depth",
+        archive_id="arc-a",
+        parents=("n1",),
+        parents_archives=("arc-b",),
+        title="N2 depth",
+    )
+    errors = await limited_depth.put(n2_depth, WRITER)
+    assert _codes(errors) == [PARENT_CYCLE_ERROR_CODE.value]
+    assert "max depth" in errors[0].detail
+    assert await _get(limited_depth, "n2-depth") is None
+
+    limited_nodes = _engine(
+        storage=storage,
+        archive_id="arc-a",
+        max_parent_nodes=1,
+    )
+    n2_nodes = _entity(
+        "n2-nodes",
+        archive_id="arc-a",
+        parents=("n1",),
+        parents_archives=("arc-b",),
+        title="N2 nodes",
+    )
+    errors = await limited_nodes.put(n2_nodes, WRITER)
+    assert _codes(errors) == [PARENT_CYCLE_CODE.value]
+    assert "max nodes" in errors[0].detail
+    assert await _get(limited_nodes, "n2-nodes") is None
+
+
+async def test_cross_archive_parent_refs_delete_and_restore() -> None:
+    storage = StorageAdapter(StorageResolver().make_memory_storage())
+    engine_a = _engine(storage=storage, archive_id="arc-a")
+    engine_b = _engine(storage=storage, archive_id="arc-b")
+    parent_b = _entity("parent", archive_id="arc-b", title="Parent")
+    child_a = _entity(
+        "child",
+        archive_id="arc-a",
+        parents=("parent",),
+        parents_archives=("arc-b",),
+        title="Child",
+    )
+    await _put(engine_b, parent_b)
+    await _put(engine_a, child_a)
+
+    # Cross-archive core.parent is restrict/fail-safe: deleting parent blocked.
+    errors = await engine_b.delete(EntityId("parent"), WRITER)
+    assert _codes(errors) == [ErrorCode.REFERENCE_IN_USE.value]
+    assert "arc-a/child" in errors[0].detail
+    assert await _get(engine_b, "parent") is not None
+    assert await _get(engine_a, "child") is not None
+
+    # Deleting child (outgoing parent ref) succeeds; restore preserves cross parent.
+    assert await engine_a.delete(EntityId("child"), WRITER) == []
+    assert await _get(engine_a, "child") is None
+    restored = await engine_a.restore(EntityId("child"), WRITER)
+    assert isinstance(restored, Entity)
+    assert restored.facets["core.parent"] == (
+        ReferenceValue(target=EntityId("parent"), archive_id="arc-b"),
+    )
+    errors = await engine_b.delete(EntityId("parent"), WRITER)
+    assert _codes(errors) == [ErrorCode.REFERENCE_IN_USE.value]
+    assert await engine_a.delete(EntityId("child"), WRITER) == []
+    assert await engine_b.delete(EntityId("parent"), WRITER) == []
+    assert await _get(engine_b, "parent") is None

@@ -46,9 +46,9 @@ CORE_PARENT_AXIS = AxisDefinition(
     multi=True,
     target=None,
     ref_class=RefClass.HARD,
-    ref_archive_scope=RefArchiveScope.SAME,
+    ref_archive_scope=RefArchiveScope.ANY,
     on_delete=OnDelete.RESTRICT,
-    description="Core parent DAG relation: multi-parent, any kind, same archive.",
+    description="Core parent DAG relation: multi-parent, any kind, cross-archive.",
 )
 CORE_PARENT = CORE_PARENT_AXIS
 CORE_AXES: tuple[AxisDefinition, ...] = (CORE_PARENT_AXIS,)
