@@ -70,6 +70,20 @@ class ArchiveStorage(Protocol):
         self, ids: Sequence[EntityId], archive_id: str = DEFAULT_ARCHIVE_ID
     ) -> tuple[Entity, ...]: ...
 
+    async def put_many(
+        self,
+        entities: Sequence[Entity],
+        *,
+        expected_revs: Sequence[int | None] | None = None,
+    ) -> list[DomainError]: ...
+
+    async def upsert_many(
+        self,
+        entities: Sequence[Entity],
+        *,
+        expected_revs: Sequence[int | None] | None = None,
+    ) -> list[DomainError]: ...
+
     async def delete(
         self,
         entity_id: EntityId,
@@ -1140,29 +1154,111 @@ class ArchiveEngine:
                     continue
                 await self._storage.put(original, expected_rev=current.rev)
 
-    async def _execute_delete_plan(self, plan: _DeletePlan) -> list[DomainError]:
-        applied: list[Entity] = []
-        for original, updated in plan.updates:
-            errors = await self._storage.put(updated, expected_rev=original.rev)
-            if errors:
-                await self._rollback_applied(applied)
-                return errors
-            applied.append(original)
-        for original in plan.tombstones:
-            tombstone = replace(original, deleted_at=plan.deleted_at)
-            errors = await self._storage.put(tombstone, expected_rev=original.rev)
-            if errors:
-                await self._rollback_applied(applied)
-                return errors
-            applied.append(original)
-        target_tombstone = replace(plan.target, deleted_at=plan.deleted_at)
-        errors = await self._storage.put(
-            target_tombstone,
-            expected_rev=plan.target.rev,
+    async def _validate_batch_revs(
+        self,
+        entries: list[tuple[Entity, int]],
+    ) -> list[DomainError]:
+        current_entities = await self._storage.list(
+            include_deleted=True,
+            archive_id=self._archive_id,
         )
-        if errors:
-            await self._rollback_applied(applied)
-            return errors
+        current_by_id = {
+            entity.id: entity
+            for entity in current_entities
+            if entity.archive_id == self._archive_id
+        }
+        for entity, expected in entries:
+            current = current_by_id.get(entity.id)
+            if current is None or current.rev != expected:
+                current_rev = current.rev if current is not None else None
+                return [
+                    DomainError(
+                        code=ErrorCode.CONFLICT,
+                        detail=(
+                            f"rev conflict for entity {str(entity.id)!r}: "
+                            f"expected {expected}, current {current_rev}"
+                        ),
+                        entity_id=entity.id,
+                    )
+                ]
+        return []
+
+    async def _rollback_batch_if_needed(self, originals: list[Entity]) -> None:
+        try:
+            current_entities = await self._storage.list(
+                include_deleted=True,
+                archive_id=self._archive_id,
+            )
+        except Exception:
+            return
+        current_by_id = {
+            entity.id: entity
+            for entity in current_entities
+            if entity.archive_id == self._archive_id
+        }
+        for original in reversed(originals):
+            current = current_by_id.get(original.id)
+            if current is None or current == original:
+                continue
+            with contextlib.suppress(Exception):
+                await self._storage.put(original, expected_rev=current.rev)
+
+    async def _execute_delete_plan(self, plan: _DeletePlan) -> list[DomainError]:
+        entries: list[tuple[Entity, int]] = [
+            (updated, original.rev) for original, updated in plan.updates
+        ]
+        originals: list[Entity] = [original for original, _ in plan.updates]
+        for original in plan.tombstones:
+            entries.append((replace(original, deleted_at=plan.deleted_at), original.rev))
+            originals.append(original)
+        entries.append((replace(plan.target, deleted_at=plan.deleted_at), plan.target.rev))
+        originals.append(plan.target)
+
+        cas_errors = await self._validate_batch_revs(entries)
+        if cas_errors:
+            return cas_errors
+        batch_method = getattr(self._storage, "put_many", None)
+        if not callable(batch_method):
+            batch_method = getattr(self._storage, "upsert_many", None)
+        if callable(batch_method):
+            batch_entities = tuple(entity for entity, _ in entries)
+            expected_revs = tuple(expected for _, expected in entries)
+            supports_expected = False
+            with contextlib.suppress(TypeError, ValueError):
+                parameters = inspect.signature(batch_method).parameters
+                supports_expected = "expected_revs" in parameters or any(
+                    item.kind is inspect.Parameter.VAR_KEYWORD for item in parameters.values()
+                )
+            try:
+                if supports_expected:
+                    result = await batch_method(
+                        batch_entities,
+                        expected_revs=expected_revs,
+                    )
+                else:
+                    result = await batch_method(batch_entities)
+                errors = list(result)
+            except Exception as error:
+                errors = [
+                    DomainError(
+                        code=ErrorCode.CONFLICT,
+                        detail=(f"batch delete failed: {type(error).__name__}: {error}"),
+                    )
+                ]
+            if errors:
+                await self._rollback_batch_if_needed(originals)
+                return errors
+            return []
+
+        # Sequential fallback for storages without put_many/upsert_many.
+        applied: list[Entity] = []
+        for entity, original_rev in entries:
+            original = next(item for item in originals if item.id == entity.id)
+            errors = await self._storage.put(entity, expected_rev=original_rev)
+            if errors:
+                await self._rollback_applied(applied)
+                return errors
+            applied.append(original)
         return []
 
     async def get(self, entity_id: EntityId) -> Entity | None:
