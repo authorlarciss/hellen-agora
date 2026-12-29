@@ -140,7 +140,7 @@ async def test_additive_step_kind_values_sync_succeeds_and_keeps_entities_readab
     assert _facet_category(stored_before, "hellen.agent.step_kind") == "assistant"
 
     changed = await engine.sync_manifests()
-    assert changed == ["hellen.agent.step_kind"]
+    assert changed == ["core.parent", "hellen.agent.step_kind"]
     schema = await storage.get_schema()
     assert schema.version == 4
     updated_axis = schema.axis("hellen.agent.step_kind")
@@ -198,7 +198,7 @@ async def test_additive_sync_bumps_schema_version_and_changed_list() -> None:
     engine, storage = _engine(manifest, old_schema)
 
     changed = await engine.sync_manifests()
-    assert changed == ["hellen.agent.step_kind", "hellen.agent.title"]
+    assert changed == ["core.parent", "hellen.agent.step_kind", "hellen.agent.title"]
     schema = await storage.get_schema()
     assert schema.version == 8
     assert schema.axis("hellen.agent.title") is not None

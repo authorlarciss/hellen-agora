@@ -32,6 +32,9 @@ from hellen_axis.psi.contracts.alpha import (
 
 from hellen_agora.beta.public.archive_registry import ArchiveTypeRegistry
 from hellen_agora.psi.contracts.alpha import (
+    CORE_AXES,
+    CORE_AXIS_NAMES,
+    CORE_PARENT_AXIS_NAME,
     ArchiveId,
     ArchivePermissionError,
     ArchiveScope,
@@ -176,6 +179,19 @@ DEFAULT_CASCADE_MAX_DEPTH = CASCADE_MAX_DEPTH
 #: Scope required by ArchiveEngine.restore (restore is an un-delete write).
 RESTORE_SCOPE = ArchiveScope.WRITE
 
+#: Fixed DomainError code used by parent DAG validation (there is no axis
+#: ErrorCode variant yet; detail/axis identify the cycle).
+PARENT_CYCLE_ERROR_CODE = ErrorCode.CONFLICT
+PARENT_CYCLE_CODE = PARENT_CYCLE_ERROR_CODE
+
+#: Default bounded parent-DAG traversal limits.
+PARENT_MAX_NODES = 256
+PARENT_MAX_DEPTH = 32
+MAX_PARENT_NODES = PARENT_MAX_NODES
+MAX_PARENT_DEPTH = PARENT_MAX_DEPTH
+DEFAULT_PARENT_MAX_NODES = PARENT_MAX_NODES
+DEFAULT_PARENT_MAX_DEPTH = PARENT_MAX_DEPTH
+
 
 @dataclass(slots=True)
 class _DeletePlan:
@@ -219,6 +235,10 @@ class ArchiveEngine:
         cascade_max_depth: int | None = None,
         max_cascade_nodes: int | None = None,
         max_cascade_depth: int | None = None,
+        parent_max_nodes: int | None = None,
+        parent_max_depth: int | None = None,
+        max_parent_nodes: int | None = None,
+        max_parent_depth: int | None = None,
     ) -> None:
         self._registry = registry
         self._storage = storage
@@ -237,6 +257,16 @@ class ArchiveEngine:
         )
         self._cascade_max_nodes = nodes_limit
         self._cascade_max_depth = depth_limit
+        self._parent_max_nodes = _resolve_limit(
+            parent_max_nodes,
+            max_parent_nodes,
+            name="parent_max_nodes",
+        )
+        self._parent_max_depth = _resolve_limit(
+            parent_max_depth,
+            max_parent_depth,
+            name="parent_max_depth",
+        )
 
     @property
     def cascade_max_nodes(self) -> int:
@@ -245,6 +275,33 @@ class ArchiveEngine:
     @property
     def cascade_max_depth(self) -> int:
         return self._cascade_max_depth if self._cascade_max_depth is not None else CASCADE_MAX_DEPTH
+
+    @property
+    def parent_max_nodes(self) -> int:
+        return (
+            self._parent_max_nodes
+            if self._parent_max_nodes is not None
+            else (
+                MAX_PARENT_NODES
+                if MAX_PARENT_NODES != DEFAULT_PARENT_MAX_NODES
+                else PARENT_MAX_NODES
+            )
+        )
+
+    @property
+    def parent_max_depth(self) -> int:
+        return (
+            self._parent_max_depth
+            if self._parent_max_depth is not None
+            else (
+                MAX_PARENT_DEPTH
+                if MAX_PARENT_DEPTH != DEFAULT_PARENT_MAX_DEPTH
+                else PARENT_MAX_DEPTH
+            )
+        )
+
+    max_parent_nodes = parent_max_nodes
+    max_parent_depth = parent_max_depth
 
     @property
     def archive_id(self) -> str:
@@ -295,6 +352,16 @@ class ArchiveEngine:
         axes_by_name = {axis.name: axis for axis in current.user_axes}
         policies_by_kind = {str(policy.kind): policy for policy in current.kind_policies}
         changed: list[str] = []
+
+        for core_axis in CORE_AXES:
+            existing_core = axes_by_name.get(core_axis.name)
+            if existing_core is None:
+                axes_by_name[core_axis.name] = core_axis
+                changed.append(core_axis.name)
+            elif existing_core != core_axis:
+                raise ArchiveValidationError(
+                    f"core axis {core_axis.name!r} conflicts with existing storage schema"
+                )
 
         for manifest in self._registry.available:
             for axis in manifest.canonical_axes:
@@ -351,6 +418,8 @@ class ArchiveEngine:
         manifest = self._manifest_for_kind(entity.kind)
         declared_axes = set(manifest.canonical_axis_ids)
         for axis in entity.facets:
+            if axis in CORE_AXIS_NAMES:
+                continue
             if not axis.startswith(f"{manifest.canonical_type}."):
                 raise ArchiveValidationError(
                     f"axis {axis!r} is outside archive type namespace {manifest.canonical_type!r}"
@@ -368,16 +437,122 @@ class ArchiveEngine:
         *,
         expected_rev: int | None = None,
     ) -> list[DomainError]:
+        """Validate entity + core.parent DAG, then write via storage.
+
+        Parent DAG violations (self-parent or direct/indirect/multi-parent
+        cycles) are returned as DomainError lists with fixed
+        ``PARENT_CYCLE_ERROR_CODE`` (CONFLICT), axis ``core.parent`` and a
+        detail path; nothing is written. Multiple parents/roots are allowed.
+        Missing/foreign/wrong parent values are left to storage validation
+        (DANGLING_REFERENCE / REFERENCE_SCOPE_VIOLATION / TYPE_MISMATCH).
+        """
         _require(context, ArchiveScope.WRITE)
         await self.sync_manifests()
         self._validate_entity(entity)
+        parent_errors = await self._validate_parent_dag(entity)
+        if parent_errors:
+            return parent_errors
         return await self._storage.put(entity, expected_rev=expected_rev)
 
     async def append(self, entity: Entity, context: CommandContext) -> list[DomainError]:
         _require(context, ArchiveScope.APPEND)
         await self.sync_manifests()
         self._validate_entity(entity)
+        parent_errors = await self._validate_parent_dag(entity)
+        if parent_errors:
+            return parent_errors
         return await self._storage.put(entity, expected_rev=0)
+
+    def _parent_ids(self, entity: Entity) -> tuple[EntityId, ...]:
+        values = entity.facets.get(CORE_PARENT_AXIS_NAME, ())
+        parents: list[EntityId] = []
+        for value in values:
+            if not isinstance(value, ReferenceValue):
+                continue
+            if value.archive_id is not None and value.archive_id != entity.archive_id:
+                # Foreign-archive parent: storage validation rejects SAME scope.
+                continue
+            parents.append(value.target)
+        return tuple(sorted(set(parents), key=str))
+
+    async def _validate_parent_dag(self, entity: Entity) -> list[DomainError]:
+        root_parents = self._parent_ids(entity)
+        if not root_parents:
+            return []
+        if entity.id in root_parents:
+            return [
+                DomainError(
+                    code=PARENT_CYCLE_ERROR_CODE,
+                    detail=(f"self-parent is forbidden: {str(entity.id)!r} -> {str(entity.id)!r}"),
+                    axis=CORE_PARENT_AXIS_NAME,
+                    entity_id=entity.id,
+                )
+            ]
+        entities = await self._storage.list(
+            include_deleted=True,
+            archive_id=self._archive_id,
+        )
+        by_id = {item.id: item for item in entities if item.archive_id == self._archive_id}
+        visited: set[EntityId] = set()
+        stack: list[tuple[EntityId, int, tuple[EntityId, ...]]] = [
+            (parent_id, 1, (entity.id, parent_id)) for parent_id in reversed(root_parents)
+        ]
+        max_nodes = self.parent_max_nodes
+        max_depth = self.parent_max_depth
+        while stack:
+            node_id, depth, path = stack.pop()
+            if node_id == entity.id:
+                return [
+                    DomainError(
+                        code=PARENT_CYCLE_ERROR_CODE,
+                        detail=(
+                            "parent cycle is forbidden: " + " -> ".join(str(item) for item in path)
+                        ),
+                        axis=CORE_PARENT_AXIS_NAME,
+                        entity_id=entity.id,
+                    )
+                ]
+            if node_id in visited:
+                continue
+            if depth > max_depth:
+                return [
+                    DomainError(
+                        code=PARENT_CYCLE_ERROR_CODE,
+                        detail=(f"parent traversal exceeds max depth {max_depth}"),
+                        axis=CORE_PARENT_AXIS_NAME,
+                        entity_id=entity.id,
+                    )
+                ]
+            if len(visited) >= max_nodes:
+                return [
+                    DomainError(
+                        code=PARENT_CYCLE_ERROR_CODE,
+                        detail=(f"parent traversal exceeds max nodes {max_nodes}"),
+                        axis=CORE_PARENT_AXIS_NAME,
+                        entity_id=entity.id,
+                    )
+                ]
+            visited.add(node_id)
+            parent_entity = by_id.get(node_id)
+            if parent_entity is None:
+                # Missing parent is reported by storage validation.
+                continue
+            for parent_id in reversed(self._parent_ids(parent_entity)):
+                if parent_id == entity.id:
+                    return [
+                        DomainError(
+                            code=PARENT_CYCLE_ERROR_CODE,
+                            detail=(
+                                "parent cycle is forbidden: "
+                                + " -> ".join(str(item) for item in (*path, parent_id))
+                            ),
+                            axis=CORE_PARENT_AXIS_NAME,
+                            entity_id=entity.id,
+                        )
+                    ]
+                if parent_id not in visited:
+                    stack.append((parent_id, depth + 1, (*path, parent_id)))
+        return []
 
     async def delete(self, entity_id: EntityId, context: CommandContext) -> list[DomainError]:
         """Tombstone an entity after enforcing incoming-reference policies.
@@ -849,7 +1024,15 @@ __all__ = [
     "DEFAULT_CASCADE_MAX_DEPTH",
     "DEFAULT_CASCADE_MAX_NODES",
     "MAX_CASCADE_DEPTH",
+    "DEFAULT_PARENT_MAX_DEPTH",
+    "DEFAULT_PARENT_MAX_NODES",
     "MAX_CASCADE_NODES",
+    "MAX_PARENT_DEPTH",
+    "MAX_PARENT_NODES",
+    "PARENT_CYCLE_CODE",
+    "PARENT_CYCLE_ERROR_CODE",
+    "PARENT_MAX_DEPTH",
+    "PARENT_MAX_NODES",
     "RESTORE_SCOPE",
     "ArchiveEngine",
     "ArchiveStorage",

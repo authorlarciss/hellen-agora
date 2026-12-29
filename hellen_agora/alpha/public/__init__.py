@@ -10,6 +10,11 @@ from hellen_agora.alpha.public.archive import ARCHIVE_TYPE_CONTRACT as ARCHIVE_T
 from hellen_agora.alpha.public.archive import (
     ARCHIVE_TYPE_CONTRACT_RANGE as ARCHIVE_TYPE_CONTRACT_RANGE,
 )
+from hellen_agora.alpha.public.archive import CORE_AXES as CORE_AXES
+from hellen_agora.alpha.public.archive import CORE_AXIS_NAMES as CORE_AXIS_NAMES
+from hellen_agora.alpha.public.archive import CORE_PARENT as CORE_PARENT
+from hellen_agora.alpha.public.archive import CORE_PARENT_AXIS as CORE_PARENT_AXIS
+from hellen_agora.alpha.public.archive import CORE_PARENT_AXIS_NAME as CORE_PARENT_AXIS_NAME
 from hellen_agora.alpha.public.archive import ArchiveActor as ArchiveActor
 from hellen_agora.alpha.public.archive import ArchivePermissionError as ArchivePermissionError
 from hellen_agora.alpha.public.archive import ArchiveScope as ArchiveScope
@@ -90,6 +95,11 @@ from hellen_agora.alpha.public.identity import ObjectRef as ObjectRef
 from hellen_agora.alpha.public.plugins import RejectedPlugin as RejectedPlugin
 
 __all__ = [
+    "CORE_AXES",
+    "CORE_AXIS_NAMES",
+    "CORE_PARENT",
+    "CORE_PARENT_AXIS",
+    "CORE_PARENT_AXIS_NAME",
     "ARCHIVE_ID_AXIS_NAME",
     "EntityKey",
     "validate_archive_id",

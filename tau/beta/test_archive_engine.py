@@ -182,7 +182,7 @@ async def test_manifest_axes_and_policies_are_applied_to_storage() -> None:
     storage = StorageAdapter(StorageResolver().make_memory_storage())
     engine = ArchiveEngine(registry, storage, clock=lambda: datetime(2026, 2, 1, tzinfo=UTC))
     changed = await engine.sync_manifests()
-    assert changed == ["hellen.agent.title", "hellen.agent.turn"]
+    assert changed == ["core.parent", "hellen.agent.title", "hellen.agent.turn"]
 
     schema = await storage.get_schema()
     assert schema.axis("hellen.agent.title") is not None

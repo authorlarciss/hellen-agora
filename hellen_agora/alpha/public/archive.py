@@ -10,7 +10,15 @@ import re
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
-from hellen_axis.psi.contracts.alpha import AxisDefinition, Kind, KindPolicy
+from hellen_axis.psi.contracts.alpha import (
+    AxisDefinition,
+    AxisKind,
+    Kind,
+    KindPolicy,
+    OnDelete,
+    RefArchiveScope,
+    RefClass,
+)
 
 from hellen_agora.alpha.public.identity import (
     ArchiveCard,
@@ -29,6 +37,22 @@ LOCAL_ID_RE = re.compile(r"[a-z][a-z0-9_]*")
 #: Контракт archive.type manifest/registry.
 ARCHIVE_TYPE_CONTRACT = "1"
 ARCHIVE_TYPE_CONTRACT_RANGE = ">=1,<2"
+
+#: Global core parent relation (ADR-0013): available to every kind.
+CORE_PARENT_AXIS_NAME = "core.parent"
+CORE_PARENT_AXIS = AxisDefinition(
+    name=CORE_PARENT_AXIS_NAME,
+    kind=AxisKind.REFERENCE,
+    multi=True,
+    target=None,
+    ref_class=RefClass.HARD,
+    ref_archive_scope=RefArchiveScope.SAME,
+    on_delete=OnDelete.RESTRICT,
+    description="Core parent DAG relation: multi-parent, any kind, same archive.",
+)
+CORE_PARENT = CORE_PARENT_AXIS
+CORE_AXES: tuple[AxisDefinition, ...] = (CORE_PARENT_AXIS,)
+CORE_AXIS_NAMES: frozenset[str] = frozenset({CORE_PARENT_AXIS_NAME})
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,6 +228,11 @@ class CommandContext:
 __all__ = [
     "ARCHIVE_TYPE_CONTRACT",
     "ARCHIVE_TYPE_CONTRACT_RANGE",
+    "CORE_AXES",
+    "CORE_AXIS_NAMES",
+    "CORE_PARENT",
+    "CORE_PARENT_AXIS",
+    "CORE_PARENT_AXIS_NAME",
     "LOCAL_ID_RE",
     "NAMESPACE_RE",
     "ArchiveActor",

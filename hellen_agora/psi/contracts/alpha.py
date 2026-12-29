@@ -31,6 +31,11 @@ from hellen_agora.alpha.public import CARD_IMMUTABLE_FIELDS as CARD_IMMUTABLE_FI
 from hellen_agora.alpha.public import CARD_MUTABLE_FIELDS as CARD_MUTABLE_FIELDS
 from hellen_agora.alpha.public import CATALOG_ARCHIVE_ID as CATALOG_ARCHIVE_ID
 from hellen_agora.alpha.public import CATALOG_NAMESPACE as CATALOG_NAMESPACE
+from hellen_agora.alpha.public import CORE_AXES as CORE_AXES
+from hellen_agora.alpha.public import CORE_AXIS_NAMES as CORE_AXIS_NAMES
+from hellen_agora.alpha.public import CORE_PARENT as CORE_PARENT
+from hellen_agora.alpha.public import CORE_PARENT_AXIS as CORE_PARENT_AXIS
+from hellen_agora.alpha.public import CORE_PARENT_AXIS_NAME as CORE_PARENT_AXIS_NAME
 from hellen_agora.alpha.public import DEFAULT_ARCHIVE_ID as DEFAULT_ARCHIVE_ID
 from hellen_agora.alpha.public import DEFAULT_LEGACY_ARCHIVE_ID as DEFAULT_LEGACY_ARCHIVE_ID
 from hellen_agora.alpha.public import DEFAULT_LEGACY_OBJECT_KIND as DEFAULT_LEGACY_OBJECT_KIND
@@ -60,6 +65,11 @@ from hellen_agora.alpha.public import is_reserved_archive_id as is_reserved_arch
 from hellen_agora.alpha.public import manifest as manifest
 
 __all__ = [
+    "CORE_AXES",
+    "CORE_AXIS_NAMES",
+    "CORE_PARENT",
+    "CORE_PARENT_AXIS",
+    "CORE_PARENT_AXIS_NAME",
     "ARCHIVE_ID_AXIS_NAME",
     "EntityKey",
     "validate_archive_id",
