@@ -2,6 +2,17 @@
 
 from __future__ import annotations
 
+from hellen_agora.beta.public.archive_artifact_gc import ArchiveArtifactGC as ArchiveArtifactGC
+from hellen_agora.beta.public.archive_artifact_gc import (
+    ArtifactGarbageCollector as ArtifactGarbageCollector,
+)
+from hellen_agora.beta.public.archive_artifact_gc import ArtifactGC as ArtifactGC
+from hellen_agora.beta.public.archive_artifact_gc import ArtifactGCError as ArtifactGCError
+from hellen_agora.beta.public.archive_artifact_gc import ArtifactGCReport as ArtifactGCReport
+from hellen_agora.beta.public.archive_artifact_gc import (
+    collect_artifact_garbage as collect_artifact_garbage,
+)
+from hellen_agora.beta.public.archive_artifact_gc import run_artifact_gc as run_artifact_gc
 from hellen_agora.beta.public.archive_bundle import ARCHIVE_BUNDLE_FORMAT as ARCHIVE_BUNDLE_FORMAT
 from hellen_agora.beta.public.archive_bundle import ARCHIVE_BUNDLE_VERSION as ARCHIVE_BUNDLE_VERSION
 from hellen_agora.beta.public.archive_bundle import BUNDLE_FORMAT as BUNDLE_FORMAT
@@ -131,6 +142,13 @@ from hellen_agora.psi.contracts.alpha import manifest as manifest
 from hellen_agora.psi.contracts.alpha import validate_archive_id as validate_archive_id
 
 __all__ = [
+    "ArchiveArtifactGC",
+    "ArtifactGC",
+    "ArtifactGCError",
+    "ArtifactGCReport",
+    "ArtifactGarbageCollector",
+    "collect_artifact_garbage",
+    "run_artifact_gc",
     "PURGE_SCOPE",
     "ARCHIVE_BUNDLE_FORMAT",
     "ARCHIVE_BUNDLE_VERSION",

@@ -54,6 +54,7 @@ from hellen_agora.beta.public import RESERVED_CATALOG_ARCHIVE_ID as RESERVED_CAT
 from hellen_agora.beta.public import RESTORE_SCOPE as RESTORE_SCOPE
 from hellen_agora.beta.public import SYSTEM_CATALOG_ARCHIVE_ID as SYSTEM_CATALOG_ARCHIVE_ID
 from hellen_agora.beta.public import TYPE_ID_RE as TYPE_ID_RE
+from hellen_agora.beta.public import ArchiveArtifactGC as ArchiveArtifactGC
 from hellen_agora.beta.public import ArchiveBundle as ArchiveBundle
 from hellen_agora.beta.public import ArchiveBundleError as ArchiveBundleError
 from hellen_agora.beta.public import ArchiveBundleExporter as ArchiveBundleExporter
@@ -76,6 +77,10 @@ from hellen_agora.beta.public import ArchiveStorage as ArchiveStorage
 from hellen_agora.beta.public import ArchiveTypeDisabledError as ArchiveTypeDisabledError
 from hellen_agora.beta.public import ArchiveTypeRegistry as ArchiveTypeRegistry
 from hellen_agora.beta.public import ArchiveTypeRegistryState as ArchiveTypeRegistryState
+from hellen_agora.beta.public import ArtifactGarbageCollector as ArtifactGarbageCollector
+from hellen_agora.beta.public import ArtifactGC as ArtifactGC
+from hellen_agora.beta.public import ArtifactGCError as ArtifactGCError
+from hellen_agora.beta.public import ArtifactGCReport as ArtifactGCReport
 from hellen_agora.beta.public import CardStatus as CardStatus
 from hellen_agora.beta.public import EntityKey as EntityKey
 from hellen_agora.beta.public import EntryPointLike as EntryPointLike
@@ -83,6 +88,7 @@ from hellen_agora.beta.public import ObjectRef as ObjectRef
 from hellen_agora.beta.public import UnknownArchiveTypeError as UnknownArchiveTypeError
 from hellen_agora.beta.public import archive_card_manifest as archive_card_manifest
 from hellen_agora.beta.public import archive_catalog_manifest as archive_catalog_manifest
+from hellen_agora.beta.public import collect_artifact_garbage as collect_artifact_garbage
 from hellen_agora.beta.public import discover_archive_types as discover_archive_types
 from hellen_agora.beta.public import export_archive as export_archive
 from hellen_agora.beta.public import export_archive_bundle as export_archive_bundle
@@ -92,9 +98,17 @@ from hellen_agora.beta.public import import_archive as import_archive
 from hellen_agora.beta.public import import_archive_bundle as import_archive_bundle
 from hellen_agora.beta.public import is_reserved_archive_id as is_reserved_archive_id
 from hellen_agora.beta.public import manifest as manifest
+from hellen_agora.beta.public import run_artifact_gc as run_artifact_gc
 from hellen_agora.beta.public import validate_archive_id as validate_archive_id
 
 __all__ = [
+    "ArchiveArtifactGC",
+    "ArtifactGC",
+    "ArtifactGCError",
+    "ArtifactGCReport",
+    "ArtifactGarbageCollector",
+    "collect_artifact_garbage",
+    "run_artifact_gc",
     "PURGE_SCOPE",
     "ARCHIVE_BUNDLE_FORMAT",
     "ARCHIVE_BUNDLE_VERSION",
