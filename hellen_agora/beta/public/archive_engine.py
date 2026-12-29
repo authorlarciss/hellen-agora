@@ -41,6 +41,7 @@ from hellen_agora.psi.contracts.alpha import (
     ArchiveTypeManifest,
     ArchiveValidationError,
     CommandContext,
+    ObjectRef,
 )
 
 
@@ -995,6 +996,64 @@ class ArchiveEngine:
     async def query(self, query: Query) -> QueryResult:
         await self.sync_manifests()
         return await self._storage.query(query, archive_id=self._archive_id)
+
+    async def query_refs(self, query: Query) -> tuple[ObjectRef, ...]:
+        """Return canonical ObjectRefs for a Query window.
+
+        Contract: uses ``QueryResult.keys`` ``(archive_id, id)`` in the
+        exact query-window order, fetches entities with archive-scoped
+        ``fetch_many``, and builds ``ObjectRef(archive_id, entity.kind,
+        entity.id)``. Legacy results with empty ``keys`` fall back to
+        ``ids`` using this engine's archive scope. Foreign-archive keys,
+        missing/tombstoned entities, entities from a foreign archive and
+        malformed/invalid entities are skipped (fail-closed; no foreign fetch
+        or cross-archive leak). Pagination/window order is preserved.
+        """
+        result = await self.query(query)
+        if result.keys:
+            ordered_keys: list[tuple[str, EntityId]] = []
+            for raw_archive, entity_id in result.keys:
+                archive = str(raw_archive)
+                if archive != self._archive_id:
+                    # Foreign key in a result from a misbehaving/legacy
+                    # backend: skip, never fetch or return foreign objects.
+                    continue
+                ordered_keys.append((archive, entity_id))
+        else:
+            # Legacy Fallback: ids only, scoped to this engine archive.
+            ordered_keys = [(self._archive_id, entity_id) for entity_id in result.ids]
+        if not ordered_keys:
+            return ()
+        ids = tuple(dict.fromkeys(entity_id for _, entity_id in ordered_keys))
+        entities = await self._storage.fetch_many(
+            ids,
+            archive_id=self._archive_id,
+        )
+        by_id: dict[EntityId, Entity] = {}
+        for entity in entities:
+            if entity.archive_id != self._archive_id:
+                continue
+            if entity.deleted_at is not None:
+                continue
+            by_id[entity.id] = entity
+        refs: list[ObjectRef] = []
+        for archive, entity_id in ordered_keys:
+            found = by_id.get(entity_id)
+            if found is None:
+                continue
+            try:
+                refs.append(
+                    ObjectRef(
+                        archive_id=ArchiveId(archive),
+                        kind=found.kind,
+                        object_id=found.id,
+                    )
+                )
+            except (TypeError, ValueError):
+                continue
+        return tuple(refs)
+
+    query_objects = query_refs
 
     async def references_to(
         self,
