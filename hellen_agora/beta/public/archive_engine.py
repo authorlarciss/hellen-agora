@@ -197,7 +197,15 @@ class ArchiveEngine:
     ``retain``). Policies are evaluated for every visible same-archive
     ``ReferenceValue`` link regardless of ``ref_class``: soft references are
     included and follow their axis policy; the recommended soft policy is
-    ``retain``. Cross-archive reference enforcement is not implemented yet.
+    ``retain``.
+
+    Cross-archive incoming links (``ReferenceLink.archive_id`` differs from
+    the target archive) are handled fail-safely: ``retain`` allows target
+    deletion and keeps the source link untouched; ``restrict``,
+    ``set_null`` and ``cascade`` all reject deletion with
+    ``ErrorCode.REFERENCE_IN_USE`` and no writes (cross-archive mutation is
+    never executed automatically). ACL/visibility checks for cross-archive
+    sources are not applied here.
     """
 
     def __init__(
@@ -533,14 +541,23 @@ class ArchiveEngine:
         entity_id: EntityId,
         schema: StorageSchema,
         source_cache: dict[EntityId, Entity | None],
-    ) -> list[tuple[ReferenceLink, Entity, AxisDefinition | None]]:
+    ) -> list[tuple[ReferenceLink, Entity | None, AxisDefinition | None]]:
         links = await self._storage.references_to(
             entity_id,
             include_deleted=False,
             archive_id=self._archive_id,
         )
-        resolved: list[tuple[ReferenceLink, Entity, AxisDefinition | None]] = []
-        for link in sorted(links, key=lambda item: (item.axis, str(item.entity_id))):
+        resolved: list[tuple[ReferenceLink, Entity | None, AxisDefinition | None]] = []
+        for link in sorted(
+            links,
+            key=lambda item: (item.archive_id, item.axis, str(item.entity_id)),
+        ):
+            axis = schema.axis(link.axis)
+            if link.archive_id != self._archive_id:
+                # Cross-archive source: no source fetch / ACL check here; the
+                # caller applies fail-safe policy by axis.on_delete.
+                resolved.append((link, None, axis))
+                continue
             if link.entity_id == entity_id:
                 continue
             if link.entity_id not in source_cache:
@@ -552,7 +569,7 @@ class ArchiveEngine:
             if source is None or source.deleted_at is not None:
                 continue
             self._check_entity_archive(source)
-            resolved.append((link, source, schema.axis(link.axis)))
+            resolved.append((link, source, axis))
         return resolved
 
     async def _build_delete_plan(
@@ -567,6 +584,7 @@ class ArchiveEngine:
         depths: dict[EntityId, int] = {target_id: 0}
         source_cache: dict[EntityId, Entity | None] = {target_id: target}
         restrict_links: list[tuple[EntityId, ReferenceLink, Entity]] = []
+        cross_block_links: list[tuple[EntityId, ReferenceLink]] = []
         set_null_links: list[tuple[EntityId, ReferenceLink, Entity, AxisDefinition]] = []
         limit_error: str | None = None
 
@@ -577,6 +595,16 @@ class ArchiveEngine:
                 policy = axis.on_delete if axis is not None else OnDelete.RESTRICT
                 if axis is None or axis.kind is not AxisKind.REFERENCE:
                     policy = OnDelete.RESTRICT
+                if link.archive_id != self._archive_id:
+                    if policy is OnDelete.RETAIN:
+                        # Cross-archive retain: leave source untouched; target
+                        # may be tombstoned and the reference stays observable.
+                        continue
+                    # Cross-archive restrict/set_null/cascade are fail-safe:
+                    # never mutate another archive automatically.
+                    cross_block_links.append((node_id, link))
+                    continue
+                assert source is not None
                 if policy is OnDelete.RESTRICT:
                     restrict_links.append((node_id, link, source))
                     continue
@@ -599,22 +627,35 @@ class ArchiveEngine:
                     set_null_links.append((node_id, link, source, axis))
                 # RETAIN: keep source untouched, only tombstone the target.
 
-        if restrict_links:
-            ordered_restrict = sorted(
-                restrict_links,
-                key=lambda item: (str(item[0]), item[1].axis, str(item[2].id)),
+        if restrict_links or cross_block_links:
+            all_axes = sorted(
+                {link.axis for _, link, _ in restrict_links}
+                | {link.axis for _, link in cross_block_links}
             )
-            blocked_id = ordered_restrict[0][0]
-            source_ids = sorted({str(source.id) for _, _, source in restrict_links})
-            axes = sorted({link.axis for _, link, _ in restrict_links})
+            blocked_entries: list[tuple[str, str, str, str]] = [
+                (str(node_id), "same", link.axis, str(source.id))
+                for node_id, link, source in restrict_links
+            ] + [
+                (str(node_id), "cross", link.axis, f"{link.archive_id}/{link.entity_id}")
+                for node_id, link in cross_block_links
+            ]
+            blocked_entries.sort()
+            blocked_id = EntityId(blocked_entries[0][0]) if blocked_entries else target_id
+            same_sources = sorted({str(source.id) for _, _, source in restrict_links})
+            cross_sources = sorted(
+                {f"{link.archive_id}/{link.entity_id}@{link.axis}" for _, link in cross_block_links}
+            )
+            detail = (
+                "incoming references block deletion: "
+                f"target={str(blocked_id)!r}, sources={same_sources}, axes={all_axes}"
+            )
+            if cross_sources:
+                detail += f", cross_archive={cross_sources}"
             return None, [
                 DomainError(
                     code=ErrorCode.REFERENCE_IN_USE,
-                    detail=(
-                        "incoming references block deletion: "
-                        f"target={str(blocked_id)!r}, sources={source_ids}, axes={axes}"
-                    ),
-                    axis=axes[0] if len(axes) == 1 else None,
+                    detail=detail,
+                    axis=all_axes[0] if len(all_axes) == 1 else None,
                     entity_id=blocked_id,
                 )
             ]
