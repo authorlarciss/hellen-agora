@@ -45,6 +45,7 @@ from hellen_agora.beta.public.archive_engine import (
 )
 from hellen_agora.beta.public.archive_engine import PARENT_MAX_DEPTH as PARENT_MAX_DEPTH
 from hellen_agora.beta.public.archive_engine import PARENT_MAX_NODES as PARENT_MAX_NODES
+from hellen_agora.beta.public.archive_engine import PURGE_SCOPE as PURGE_SCOPE
 from hellen_agora.beta.public.archive_engine import RESTORE_SCOPE as RESTORE_SCOPE
 from hellen_agora.beta.public.archive_engine import ArchiveEngine as ArchiveEngine
 from hellen_agora.beta.public.archive_engine import ArchiveStorage as ArchiveStorage
@@ -130,6 +131,7 @@ from hellen_agora.psi.contracts.alpha import manifest as manifest
 from hellen_agora.psi.contracts.alpha import validate_archive_id as validate_archive_id
 
 __all__ = [
+    "PURGE_SCOPE",
     "ARCHIVE_BUNDLE_FORMAT",
     "ARCHIVE_BUNDLE_VERSION",
     "BUNDLE_FORMAT",

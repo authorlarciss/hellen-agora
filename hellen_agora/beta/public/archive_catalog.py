@@ -132,7 +132,21 @@ class _StorageAdapter:
     ) -> tuple[Entity, ...]:
         return await self._storage.fetch_many(ids, archive_id=archive_id)
 
-    async def delete(self, entity_id: EntityId, archive_id: str = DEFAULT_ARCHIVE_ID) -> bool:
+    async def delete(
+        self,
+        entity_id: EntityId,
+        archive_id: str = DEFAULT_ARCHIVE_ID,
+        *,
+        expected_rev: int | None = None,
+    ) -> bool:
+        if expected_rev is not None:
+            entities = await self._storage.list_entities(
+                include_deleted=True,
+                archive_id=archive_id,
+            )
+            current = next((item for item in entities if item.id == entity_id), None)
+            if current is None or current.rev != expected_rev:
+                return False
         return await self._storage.delete(entity_id, archive_id=archive_id)
 
     async def exists(self, entity_id: EntityId, archive_id: str = DEFAULT_ARCHIVE_ID) -> bool:

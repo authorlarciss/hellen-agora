@@ -49,6 +49,7 @@ from hellen_agora.beta.public import PARENT_CYCLE_CODE as PARENT_CYCLE_CODE
 from hellen_agora.beta.public import PARENT_CYCLE_ERROR_CODE as PARENT_CYCLE_ERROR_CODE
 from hellen_agora.beta.public import PARENT_MAX_DEPTH as PARENT_MAX_DEPTH
 from hellen_agora.beta.public import PARENT_MAX_NODES as PARENT_MAX_NODES
+from hellen_agora.beta.public import PURGE_SCOPE as PURGE_SCOPE
 from hellen_agora.beta.public import RESERVED_CATALOG_ARCHIVE_ID as RESERVED_CATALOG_ARCHIVE_ID
 from hellen_agora.beta.public import RESTORE_SCOPE as RESTORE_SCOPE
 from hellen_agora.beta.public import SYSTEM_CATALOG_ARCHIVE_ID as SYSTEM_CATALOG_ARCHIVE_ID
@@ -94,6 +95,7 @@ from hellen_agora.beta.public import manifest as manifest
 from hellen_agora.beta.public import validate_archive_id as validate_archive_id
 
 __all__ = [
+    "PURGE_SCOPE",
     "ARCHIVE_BUNDLE_FORMAT",
     "ARCHIVE_BUNDLE_VERSION",
     "BUNDLE_FORMAT",

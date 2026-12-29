@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import builtins
 import contextlib
+import inspect
 from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, fields, replace
@@ -68,7 +69,13 @@ class ArchiveStorage(Protocol):
         self, ids: Sequence[EntityId], archive_id: str = DEFAULT_ARCHIVE_ID
     ) -> tuple[Entity, ...]: ...
 
-    async def delete(self, entity_id: EntityId, archive_id: str = DEFAULT_ARCHIVE_ID) -> bool: ...
+    async def delete(
+        self,
+        entity_id: EntityId,
+        archive_id: str = DEFAULT_ARCHIVE_ID,
+        *,
+        expected_rev: int | None = None,
+    ) -> bool: ...
 
     async def exists(self, entity_id: EntityId, archive_id: str = DEFAULT_ARCHIVE_ID) -> bool: ...
 
@@ -179,6 +186,9 @@ DEFAULT_CASCADE_MAX_DEPTH = CASCADE_MAX_DEPTH
 
 #: Scope required by ArchiveEngine.restore (restore is an un-delete write).
 RESTORE_SCOPE = ArchiveScope.WRITE
+
+#: Scope required by ArchiveEngine.purge (hard-delete GC).
+PURGE_SCOPE = ArchiveScope.DELETE
 
 #: Fixed DomainError code used by parent DAG validation (there is no axis
 #: ErrorCode variant yet; detail/axis identify the cycle).
@@ -712,6 +722,149 @@ class ArchiveEngine:
                 )
             ]
 
+    async def purge(
+        self,
+        entity_id: EntityId,
+        context: CommandContext,
+        expected_rev: int | None = None,
+    ) -> bool | list[DomainError]:
+        """Hard-delete a tombstone (explicit GC first slice).
+
+        Contract: requires ``ArchiveScope.DELETE`` (``PURGE_SCOPE``); a
+        permission failure raises ``ArchivePermissionError``. Success returns
+        ``True`` after storage hard delete. Invalid state returns a non-empty
+        ``list[DomainError]`` and changes nothing: missing or visible/live
+        entity (CONFLICT), stale ``expected_rev`` (CONFLICT), any incoming
+        reference in ``references_to(include_deleted=True, archive scope)``
+        including cross-archive and deleted-source links (fail-closed
+        ``REFERENCE_IN_USE``), or storage delete failure (CONFLICT).
+        ``expected_rev`` defaults to the tombstone revision; storage.delete is
+        called with ``expected_rev`` when its signature supports it, otherwise
+        the engine preflights the revision. Outgoing references do not block;
+        artifacts are not GCed here.
+        """
+        _require(context, PURGE_SCOPE)
+        await self.sync_manifests()
+        entities = await self._storage.list(
+            include_deleted=True,
+            archive_id=self._archive_id,
+        )
+        matching = [entity for entity in entities if entity.id == entity_id]
+        if not matching:
+            return [
+                DomainError(
+                    code=ErrorCode.CONFLICT,
+                    detail="entity does not exist",
+                    entity_id=entity_id,
+                )
+            ]
+        checked: list[Entity] = []
+        for entity in matching:
+            try:
+                checked.append(self._check_entity_archive(entity))
+            except ArchiveValidationError as error:
+                return [
+                    DomainError(
+                        code=ErrorCode.CONFLICT,
+                        detail=f"foreign archive entity cannot be purged: {error}",
+                        entity_id=entity_id,
+                    )
+                ]
+        if len(checked) > 1:
+            return [
+                DomainError(
+                    code=ErrorCode.CONFLICT,
+                    detail="multiple archive entries match entity id",
+                    entity_id=entity_id,
+                )
+            ]
+        tombstone = checked[0]
+        if tombstone.deleted_at is None:
+            return [
+                DomainError(
+                    code=ErrorCode.CONFLICT,
+                    detail="entity is visible; only tombstones can be purged",
+                    entity_id=entity_id,
+                )
+            ]
+        if expected_rev is not None:
+            if (
+                isinstance(expected_rev, bool)
+                or not isinstance(expected_rev, int)
+                or expected_rev < 0
+            ):
+                return [
+                    DomainError(
+                        code=ErrorCode.CONFLICT,
+                        detail="expected_rev must be a non-negative integer",
+                        entity_id=entity_id,
+                    )
+                ]
+            if tombstone.rev != expected_rev:
+                return [
+                    DomainError(
+                        code=ErrorCode.CONFLICT,
+                        detail=(
+                            f"rev conflict for entity {str(entity_id)!r}: "
+                            f"expected {expected_rev}, current {tombstone.rev}"
+                        ),
+                        entity_id=entity_id,
+                    )
+                ]
+        links = await self._storage.references_to(
+            entity_id,
+            include_deleted=True,
+            archive_id=self._archive_id,
+        )
+        if links:
+            axes = sorted({link.axis for link in links})
+            sources = sorted({f"{link.archive_id}/{link.entity_id}@{link.axis}" for link in links})
+            return [
+                DomainError(
+                    code=ErrorCode.REFERENCE_IN_USE,
+                    detail=(
+                        "incoming references block purge (including deleted and "
+                        f"cross-archive sources): sources={sources}, axes={axes}"
+                    ),
+                    axis=axes[0] if len(axes) == 1 else None,
+                    entity_id=entity_id,
+                )
+            ]
+        expected = expected_rev if expected_rev is not None else tombstone.rev
+        deleted = await self._delete_storage_entity(entity_id, expected_rev=expected)
+        if not deleted:
+            return [
+                DomainError(
+                    code=ErrorCode.CONFLICT,
+                    detail=("hard delete failed (concurrent change or entity disappeared)"),
+                    entity_id=entity_id,
+                )
+            ]
+        return True
+
+    async def _delete_storage_entity(
+        self,
+        entity_id: EntityId,
+        *,
+        expected_rev: int | None,
+    ) -> bool:
+        method = self._storage.delete
+        supports_expected = False
+        with contextlib.suppress(TypeError, ValueError):
+            parameters = inspect.signature(method).parameters
+            supports_expected = "expected_rev" in parameters or any(
+                item.kind is inspect.Parameter.VAR_KEYWORD for item in parameters.values()
+            )
+        if supports_expected:
+            return bool(
+                await self._storage.delete(
+                    entity_id,
+                    archive_id=self._archive_id,
+                    expected_rev=expected_rev,
+                )
+            )
+        return bool(await self._storage.delete(entity_id, archive_id=self._archive_id))
+
     async def _incoming_links(
         self,
         entity_id: EntityId,
@@ -1092,6 +1245,7 @@ __all__ = [
     "PARENT_CYCLE_ERROR_CODE",
     "PARENT_MAX_DEPTH",
     "PARENT_MAX_NODES",
+    "PURGE_SCOPE",
     "RESTORE_SCOPE",
     "ArchiveEngine",
     "ArchiveStorage",
