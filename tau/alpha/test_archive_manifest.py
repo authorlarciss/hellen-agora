@@ -120,3 +120,60 @@ def test_manifest_rejects_invalid_axes_and_policies() -> None:
             object_kinds=("turn",),
             kind_policies=(KindPolicy(kind=Kind("unknown"), mutation=MutationMode.IMMUTABLE),),
         )
+
+
+def test_manifest_dynamic_kinds_flag_validation() -> None:
+    assert ArchiveTypeManifest(namespace="acme", type_id="notes").dynamic_kinds is False
+    assert (
+        ArchiveTypeManifest(namespace="acme", type_id="notes", dynamic_kinds=True).dynamic_kinds
+        is True
+    )
+    with pytest.raises(ValueError):
+        ArchiveTypeManifest(namespace="acme", type_id="notes", dynamic_kinds="yes")  # type: ignore[arg-type]
+
+
+def test_dynamic_kind_spec_validation() -> None:
+    from hellen_axis.psi.contracts.alpha import (
+        AxisDefinition,
+        AxisKind,
+        Kind,
+        KindPolicy,
+        MutationMode,
+    )
+
+    from hellen_agora.psi.contracts.alpha import DynamicKindSpec
+
+    axis = AxisDefinition(name="name", kind=AxisKind.TEXT)
+    policy = KindPolicy(kind=Kind("character"), mutation=MutationMode.MUTABLE)
+    spec = DynamicKindSpec(
+        kind="character",
+        version="1",
+        template_id="character-template",
+        axes=(axis,),
+        kind_policies=(policy,),
+    )
+    assert spec.kind == "character"
+    assert spec.name == "character"
+    assert spec.local_kind == "character"
+    assert spec.canonical_kind("acme.notes") == "acme.notes.character"
+    assert spec.canonical_axes("acme.notes.character")[0].name == ("acme.notes.character.name")
+    assert spec.canonical_kind_policies("acme.notes.character")[0].kind == Kind(
+        "acme.notes.character"
+    )
+    named = DynamicKindSpec(name="character", axes=(axis,))
+    assert named.kind == "character"
+    assert DynamicKindSpec("planet").kind == "planet"
+
+    for kwargs in (
+        {},
+        {"kind": "Character"},
+        {"kind": "character", "version": " 1 "},
+        {"kind": "character", "template_id": ""},
+        {"kind": "character", "axes": (axis, axis)},
+        {"kind": "character", "axes": (AxisDefinition(name="kind", kind=AxisKind.TEXT),)},
+        {"kind": "character", "axes": (AxisDefinition(name="bad.name", kind=AxisKind.TEXT),)},
+        {"kind": "character", "kind_policies": (KindPolicy(kind=Kind("planet")),)},
+        {"kind": "character", "kind_policies": (KindPolicy(kind=Kind("acme.character")),)},
+    ):
+        with pytest.raises((TypeError, ValueError)):
+            DynamicKindSpec(**kwargs)

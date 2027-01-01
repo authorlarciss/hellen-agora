@@ -57,6 +57,7 @@ from hellen_agora.alpha.public import ArchiveTypeManifest as ArchiveTypeManifest
 from hellen_agora.alpha.public import ArchiveValidationError as ArchiveValidationError
 from hellen_agora.alpha.public import CardStatus as CardStatus
 from hellen_agora.alpha.public import CommandContext as CommandContext
+from hellen_agora.alpha.public import DynamicKindSpec as DynamicKindSpec
 from hellen_agora.alpha.public import ObjectRef as ObjectRef
 from hellen_agora.alpha.public import RejectedPlugin as RejectedPlugin
 from hellen_agora.alpha.public import archive_card_manifest as archive_card_manifest
@@ -124,5 +125,6 @@ __all__ = [
     "ArchiveTypeManifest",
     "ArchiveValidationError",
     "CommandContext",
+    "DynamicKindSpec",
     "RejectedPlugin",
 ]

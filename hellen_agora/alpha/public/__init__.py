@@ -21,6 +21,7 @@ from hellen_agora.alpha.public.archive import ArchiveScope as ArchiveScope
 from hellen_agora.alpha.public.archive import ArchiveTypeManifest as ArchiveTypeManifest
 from hellen_agora.alpha.public.archive import ArchiveValidationError as ArchiveValidationError
 from hellen_agora.alpha.public.archive import CommandContext as CommandContext
+from hellen_agora.alpha.public.archive import DynamicKindSpec as DynamicKindSpec
 from hellen_agora.alpha.public.archive_catalog import ARCHIVE_CARD_AXES as ARCHIVE_CARD_AXES
 from hellen_agora.alpha.public.archive_catalog import ARCHIVE_CARD_KIND as ARCHIVE_CARD_KIND
 from hellen_agora.alpha.public.archive_catalog import ARCHIVE_CARD_KIND_ID as ARCHIVE_CARD_KIND_ID
@@ -154,5 +155,6 @@ __all__ = [
     "ArchiveTypeManifest",
     "ArchiveValidationError",
     "CommandContext",
+    "DynamicKindSpec",
     "RejectedPlugin",
 ]

@@ -7,12 +7,15 @@ from dataclasses import dataclass
 from importlib.metadata import EntryPoint, entry_points
 from typing import Any, Protocol
 
+from hellen_axis.psi.contracts.alpha import AxisDefinition, KindPolicy
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from hellen_agora.psi.contracts.alpha import (
     ARCHIVE_TYPE_CONTRACT,
     ARCHIVE_TYPE_CONTRACT_RANGE,
     ArchiveTypeManifest,
+    ArchiveValidationError,
+    DynamicKindSpec,
     RejectedPlugin,
 )
 
@@ -162,15 +165,16 @@ def _from_mapping(data: Mapping[str, Any], name: str) -> ArchiveTypeManifest | R
             axes=tuple(axes),
             kind_policies=tuple(kind_policies),
             description=str(data.get("description", "")),
-            first_party=_first_party(data.get("first_party", False)),
+            first_party=_boolean(data.get("first_party", False), "first_party"),
+            dynamic_kinds=_boolean(data.get("dynamic_kinds", False), "dynamic_kinds"),
         )
     except (TypeError, ValueError) as error:
         return RejectedPlugin(name, "archive_type", f"invalid manifest: {error}")
 
 
-def _first_party(value: Any) -> bool:
+def _boolean(value: Any, name: str) -> bool:
     if not isinstance(value, bool):
-        raise ValueError("first_party must be a boolean")
+        raise ValueError(f"{name} must be a boolean")
     return value
 
 
@@ -206,6 +210,10 @@ class ArchiveTypeRegistry:
             builtins=builtins,
         )
         self._disabled: set[str] = set()
+        #: canonical_type -> local_kind -> DynamicKindSpec (in-memory only).
+        self._dynamic_specs: dict[str, dict[str, DynamicKindSpec]] = {}
+        self._dynamic_by_kind: dict[str, tuple[str, DynamicKindSpec]] = {}
+        self._dynamic_revision = 0
 
     @property
     def available(self) -> tuple[ArchiveTypeManifest, ...]:
@@ -218,6 +226,120 @@ class ArchiveTypeRegistry:
         return tuple(
             item for item in self._state.available if item.canonical_type in self._disabled
         )
+
+    @property
+    def dynamic_revision(self) -> int:
+        """Монотонный счётчик регистраций dynamic kinds (in-memory)."""
+        return self._dynamic_revision
+
+    def dynamic_specs(self, canonical_type: str | None = None) -> tuple[DynamicKindSpec, ...]:
+        if canonical_type is not None:
+            specs = self._dynamic_specs.get(canonical_type, {})
+            return tuple(specs[kind] for kind in sorted(specs))
+        return tuple(
+            spec
+            for type_id in sorted(self._dynamic_specs)
+            for spec in (
+                self._dynamic_specs[type_id][kind] for kind in sorted(self._dynamic_specs[type_id])
+            )
+        )
+
+    def register_dynamic_kind(self, canonical_type: str, spec: DynamicKindSpec) -> str:
+        """Зарегистрировать template-defined dynamic kind для manifest.
+
+        Разрешено только при `manifest.dynamic_kinds=True`. Возвращает
+        canonical kind `<namespace>.<type_id>.<local_kind>`.
+        """
+        if not isinstance(spec, DynamicKindSpec):
+            raise TypeError("spec must be DynamicKindSpec")
+        manifest = self.get(canonical_type)
+        if not manifest.dynamic_kinds:
+            raise ArchiveValidationError(
+                f"archive type {manifest.canonical_type!r} does not enable dynamic_kinds"
+            )
+        canonical_kind = spec.canonical_kind(manifest.canonical_type)
+        if canonical_kind in self._dynamic_by_kind:
+            raise ArchiveValidationError(f"duplicate dynamic kind {canonical_kind!r}")
+        if spec.kind in manifest.object_kinds or canonical_kind in manifest.canonical_kind_ids:
+            raise ArchiveValidationError(
+                f"dynamic kind {canonical_kind!r} conflicts with static kind"
+            )
+        for item in self._state.available:
+            if item.canonical_type == canonical_kind:
+                raise ArchiveValidationError(
+                    f"dynamic kind {canonical_kind!r} conflicts with archive type"
+                )
+
+        existing_axes: set[str] = set()
+        existing_policies: set[str] = set()
+        for item in self._state.available:
+            existing_axes.update(str(axis) for axis in item.canonical_axis_ids)
+            existing_policies.update(str(policy.kind) for policy in item.canonical_kind_policies)
+        for other_type, specs in self._dynamic_specs.items():
+            for other_spec in specs.values():
+                other_kind = other_spec.canonical_kind(other_type)
+                existing_axes.update(axis.name for axis in other_spec.canonical_axes(other_kind))
+                existing_policies.update(
+                    str(policy.kind) for policy in other_spec.canonical_kind_policies(other_kind)
+                )
+        new_axes = spec.canonical_axes(canonical_kind)
+        conflicting_axes = sorted({axis.name for axis in new_axes} & existing_axes)
+        if conflicting_axes:
+            raise ArchiveValidationError(
+                f"dynamic kind {canonical_kind!r} conflicts on axes {conflicting_axes}"
+            )
+        new_policies = spec.canonical_kind_policies(canonical_kind)
+        conflicting_policies = sorted(
+            {str(policy.kind) for policy in new_policies} & existing_policies
+        )
+        if conflicting_policies:
+            raise ArchiveValidationError(
+                f"dynamic kind conflicts on kind policies {conflicting_policies}"
+            )
+        self._dynamic_specs.setdefault(manifest.canonical_type, {})[spec.kind] = spec
+        self._dynamic_by_kind[canonical_kind] = (manifest.canonical_type, spec)
+        self._dynamic_revision += 1
+        return canonical_kind
+
+    def resolve_dynamic_kind(
+        self, canonical_kind: str
+    ) -> tuple[ArchiveTypeManifest, DynamicKindSpec] | None:
+        """Найти base manifest + spec по canonical dynamic kind (если active)."""
+        item = self._dynamic_by_kind.get(canonical_kind)
+        if item is None:
+            return None
+        canonical_type, spec = item
+        if canonical_type in self._disabled:
+            return None
+        try:
+            manifest = self._find(canonical_type)
+        except UnknownArchiveTypeError:
+            return None
+        return manifest, spec
+
+    def dynamic_kind_spec(self, canonical_kind: str) -> DynamicKindSpec | None:
+        resolved = self.resolve_dynamic_kind(canonical_kind)
+        return None if resolved is None else resolved[1]
+
+    def effective_manifest(self, canonical_kind: str) -> ArchiveTypeManifest:
+        resolved = self.resolve_dynamic_kind(canonical_kind)
+        if resolved is None:
+            raise UnknownArchiveTypeError(f"dynamic kind {canonical_kind!r} not found")
+        return resolved[0]
+
+    def effective_axes(self, canonical_kind: str) -> tuple[AxisDefinition, ...]:
+        resolved = self.resolve_dynamic_kind(canonical_kind)
+        if resolved is None:
+            raise UnknownArchiveTypeError(f"dynamic kind {canonical_kind!r} not found")
+        manifest, spec = resolved
+        return spec.canonical_axes(spec.canonical_kind(manifest.canonical_type))
+
+    def effective_kind_policies(self, canonical_kind: str) -> tuple[KindPolicy, ...]:
+        resolved = self.resolve_dynamic_kind(canonical_kind)
+        if resolved is None:
+            raise UnknownArchiveTypeError(f"dynamic kind {canonical_kind!r} not found")
+        manifest, spec = resolved
+        return spec.canonical_kind_policies(spec.canonical_kind(manifest.canonical_type))
 
     @property
     def rejected(self) -> tuple[RejectedPlugin, ...]:

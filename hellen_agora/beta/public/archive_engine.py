@@ -289,6 +289,7 @@ class ArchiveEngine:
         self._clock = clock or _utc_now
         self._archive_id = _archive_scope(archive_id)
         self._manifests_synced = False
+        self._synced_dynamic_revision = -1
         nodes_limit = _resolve_limit(
             cascade_max_nodes,
             max_cascade_nodes,
@@ -380,6 +381,9 @@ class ArchiveEngine:
         for manifest in self._registry.available:
             if str(kind) in manifest.canonical_kind_ids:
                 return manifest
+        resolved = self._registry.resolve_dynamic_kind(str(kind))
+        if resolved is not None:
+            return resolved[0]
         raise ArchiveValidationError(
             f"kind {str(kind)!r} is not declared by an active archive type"
         )
@@ -390,7 +394,11 @@ class ArchiveEngine:
         Возвращает список изменённых canonical axis/kind ids. Старые
         manifest без axes/kind_policies ничего не меняют.
         """
-        if self._manifests_synced and not force:
+        if (
+            self._manifests_synced
+            and not force
+            and self._synced_dynamic_revision == self._registry.dynamic_revision
+        ):
             return []
         current = await self._storage.get_schema()
         axes_by_name = {axis.name: axis for axis in current.user_axes}
@@ -435,6 +443,32 @@ class ArchiveEngine:
                     raise ArchiveValidationError(
                         f"kind policy {kind!r} conflicts with existing storage schema"
                     )
+            if manifest.dynamic_kinds:
+                for spec in self._registry.dynamic_specs(manifest.canonical_type):
+                    canonical_kind = spec.canonical_kind(manifest.canonical_type)
+                    for axis in spec.canonical_axes(canonical_kind):
+                        existing_axis = axes_by_name.get(axis.name)
+                        if existing_axis is None:
+                            axes_by_name[axis.name] = axis
+                            changed.append(axis.name)
+                        elif existing_axis != axis:
+                            if _axis_additive_evolution(existing_axis, axis):
+                                axes_by_name[axis.name] = axis
+                                changed.append(axis.name)
+                            else:
+                                raise ArchiveValidationError(
+                                    f"axis {axis.name!r} conflicts with existing storage schema"
+                                )
+                    for policy in spec.canonical_kind_policies(canonical_kind):
+                        kind = str(policy.kind)
+                        existing_policy = policies_by_kind.get(kind)
+                        if existing_policy is None:
+                            policies_by_kind[kind] = policy
+                            changed.append(kind)
+                        elif existing_policy != policy:
+                            raise ArchiveValidationError(
+                                f"kind policy {kind!r} conflicts with existing storage schema"
+                            )
 
         if changed:
             schema = StorageSchema(
@@ -447,6 +481,7 @@ class ArchiveEngine:
                 detail = "; ".join(str(error) for error in errors)
                 raise ArchiveValidationError(f"cannot apply archive manifests: {detail}")
         self._manifests_synced = True
+        self._synced_dynamic_revision = self._registry.dynamic_revision
         return changed
 
     def _check_entity_archive(self, entity: Entity) -> Entity:
@@ -463,6 +498,25 @@ class ArchiveEngine:
 
     def _validate_entity(self, entity: Entity) -> ArchiveTypeManifest:
         self._check_entity_archive(entity)
+        resolved = self._registry.resolve_dynamic_kind(str(entity.kind))
+        if resolved is not None:
+            manifest, _spec = resolved
+            dynamic_namespace = f"{str(entity.kind)}."
+            declared_dynamic = {
+                axis.name for axis in self._registry.effective_axes(str(entity.kind))
+            }
+            for axis in entity.facets:
+                if axis in CORE_AXIS_NAMES:
+                    continue
+                if not axis.startswith(dynamic_namespace):
+                    raise ArchiveValidationError(
+                        f"axis {axis!r} is outside dynamic kind namespace {str(entity.kind)!r}"
+                    )
+                if declared_dynamic and axis not in declared_dynamic:
+                    raise ArchiveValidationError(
+                        f"axis {axis!r} is not declared by dynamic kind {str(entity.kind)!r}"
+                    )
+            return manifest
         manifest = self._manifest_for_kind(entity.kind)
         declared_axes = set(manifest.canonical_axis_ids)
         for axis in entity.facets:

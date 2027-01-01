@@ -74,6 +74,7 @@ class ArchiveTypeManifest:
     kind_policies: tuple[KindPolicy, ...] = ()
     description: str = ""
     first_party: bool = False
+    dynamic_kinds: bool = False
 
     def __post_init__(self) -> None:
         if NAMESPACE_RE.fullmatch(self.namespace) is None:
@@ -88,6 +89,8 @@ class ArchiveTypeManifest:
             raise ValueError("archive type requires_contract must be non-empty")
         if not isinstance(self.first_party, bool):
             raise ValueError("first_party must be a boolean")
+        if not isinstance(self.dynamic_kinds, bool):
+            raise ValueError("dynamic_kinds must be a boolean")
 
         object_kinds = tuple(self.object_kinds)
         if any(LOCAL_ID_RE.fullmatch(kind) is None for kind in object_kinds):
@@ -173,6 +176,101 @@ class ArchiveTypeManifest:
         return f"{self.canonical_type}.{axis_id}"
 
 
+@dataclass(frozen=True, slots=True, init=False)
+class DynamicKindSpec:
+    """Template-defined dynamic kind archive.type plugin.
+
+    `kind` — локальное имя kind; canonical kind вычисляется как
+    `<namespace>.<type_id>.<local_kind>`. Оси spec локальные и получают
+    canonical namespace `<canonical_kind>.<local_axis>`; kind_policies
+    должны ссылаться на этот же локальный kind.
+    """
+
+    kind: str
+    version: str | None
+    template_id: str | None
+    axes: tuple[AxisDefinition, ...]
+    kind_policies: tuple[KindPolicy, ...]
+
+    def __init__(
+        self,
+        kind: str | None = None,
+        *,
+        name: str | None = None,
+        version: str | None = None,
+        template_id: str | None = None,
+        axes: tuple[AxisDefinition, ...] = (),
+        kind_policies: tuple[KindPolicy, ...] = (),
+    ) -> None:
+        if kind is None and name is None:
+            raise ValueError("dynamic kind spec requires local kind name")
+        if kind is not None and name is not None and kind != name:
+            raise ValueError("dynamic kind spec kind/name mismatch")
+        resolved_kind = kind if kind is not None else name
+        assert resolved_kind is not None
+        if not isinstance(resolved_kind, str) or LOCAL_ID_RE.fullmatch(resolved_kind) is None:
+            raise ValueError(f"invalid dynamic kind {resolved_kind!r}")
+        if version is not None and (
+            not isinstance(version, str) or not version.strip() or version != version.strip()
+        ):
+            raise ValueError("dynamic kind version must be a non-empty trimmed string or None")
+        if template_id is not None and (
+            not isinstance(template_id, str)
+            or not template_id.strip()
+            or template_id != template_id.strip()
+        ):
+            raise ValueError("template_id must be a non-empty trimmed string or None")
+        normalized_axes = tuple(axes)
+        axis_names: list[str] = []
+        for axis in normalized_axes:
+            if not isinstance(axis, AxisDefinition):
+                raise ValueError("axes must contain AxisDefinition")
+            if axis.name == "kind":
+                raise ValueError("axis 'kind' is built-in and cannot be declared")
+            if LOCAL_ID_RE.fullmatch(axis.name) is None:
+                raise ValueError(f"dynamic kind axis {axis.name!r} must be a local lower-case id")
+            axis_names.append(axis.name)
+        if len(set(axis_names)) != len(axis_names):
+            raise ValueError("duplicate dynamic kind axis definition")
+        policies = tuple(kind_policies)
+        for policy in policies:
+            if not isinstance(policy, KindPolicy):
+                raise ValueError("kind_policies must contain KindPolicy")
+            policy_kind = str(policy.kind)
+            if LOCAL_ID_RE.fullmatch(policy_kind) is None:
+                raise ValueError(f"dynamic kind policy {policy_kind!r} must be local")
+            if policy_kind != resolved_kind:
+                raise ValueError(
+                    f"dynamic kind policy {policy_kind!r} must target {resolved_kind!r}"
+                )
+        object.__setattr__(self, "kind", resolved_kind)
+        object.__setattr__(self, "version", version)
+        object.__setattr__(self, "template_id", template_id)
+        object.__setattr__(self, "axes", normalized_axes)
+        object.__setattr__(self, "kind_policies", policies)
+
+    @property
+    def name(self) -> str:
+        """Алиас локального имени kind."""
+        return self.kind
+
+    @property
+    def local_kind(self) -> str:
+        return self.kind
+
+    def canonical_kind(self, canonical_type: str) -> str:
+        """`<namespace>.<type_id>.<local_kind>`."""
+        return f"{canonical_type}.{self.kind}"
+
+    def canonical_axes(self, canonical_kind: str) -> tuple[AxisDefinition, ...]:
+        """Canonical dynamic axes: `<canonical_kind>.<local_axis>`."""
+        return tuple(replace(axis, name=f"{canonical_kind}.{axis.name}") for axis in self.axes)
+
+    def canonical_kind_policies(self, canonical_kind: str) -> tuple[KindPolicy, ...]:
+        """Kind policies с canonical dynamic kind."""
+        return tuple(replace(policy, kind=Kind(canonical_kind)) for policy in self.kind_policies)
+
+
 class ArchiveActor(StrEnum):
     """Кто выполняет команду archive engine."""
 
@@ -241,6 +339,7 @@ __all__ = [
     "ArchiveTypeManifest",
     "ArchiveValidationError",
     "CommandContext",
+    "DynamicKindSpec",
     "ObjectRef",
     "ArchiveStatus",
     "ArchiveId",
