@@ -664,8 +664,8 @@ class ArchiveEngine:
         nothing: missing entity (CONFLICT), already visible/active (CONFLICT),
         foreign archive/kind/entity validation failure (CONFLICT), rev CAS
         conflict (CONFLICT), or storage domain errors (e.g. IMMUTABLE_OBJECT,
-        APPEND_ONLY_OBJECT, DANGLING_REFERENCE). Cross-archive restore,
-        parent/cascade restore are not implemented.
+        APPEND_ONLY_OBJECT, DANGLING_REFERENCE). Restore is a single-entity
+        operation; parent/cascade behavior belongs to explicit archive commands.
         """
         _require(context, RESTORE_SCOPE)
         await self.sync_manifests()
